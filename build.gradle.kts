@@ -14,6 +14,12 @@ version = providers.gradleProperty("pluginVersion").get()
 
 /** The VS Code extension checkout that holds the shared language server, grammars and docs. */
 val sacVscodeDir: File = file(providers.gradleProperty("sacVscodeDir").get())
+if (!sacVscodeDir.resolve("src/lsp-server/server.ts").isFile) {
+    throw GradleException(
+        "SaC VS Code extension sources not found in $sacVscodeDir. " +
+            "Run `git submodule update --init` (or pass -PsacVscodeDir=<path to a vscode checkout>).",
+    )
+}
 val languageServerDir: File = file("language-server")
 val bundledServerFile = layout.buildDirectory.file("language-server/server.js")
 val textMateBundleDir = layout.buildDirectory.dir("textmate/sac")

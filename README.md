@@ -1,8 +1,9 @@
 # SaC Language Support for CLion / JetBrains IDEs
 
 JetBrains plugin for [SaC (Single Assignment C)](https://www.sac-home.org), built from the
-[SaC VS Code extension](../vscode). Both editors share the same language server, grammar and docs:
-nothing is reimplemented, the plugin bundles them at build time.
+[SaC VS Code extension](https://github.com/SacBase/vscode), which is included as a git submodule in
+`vendor/vscode`. Both editors share the same language server, grammar and docs: nothing is
+reimplemented, the plugin bundles them at build time.
 
 ## Features
 
@@ -38,6 +39,18 @@ Settings → Plugins → ⚙ → **Install Plugin from Disk…** → `build/dist
 
 ## Build
 
+Clone with the submodule:
+
+```bash
+git clone --recursive <this repo>
+```
+
+In an existing clone, or after the submodule was moved to a newer commit:
+
+```bash
+git submodule update --init
+```
+
 The build needs Java 25. CLion ships one, so no separate JDK is needed:
 
 ```bash
@@ -63,17 +76,30 @@ export JAVA_HOME="$HOME/Applications/CLion.app/Contents/jbr/Contents/Home"
 ./gradlew runIde -PplatformLocalPath="$HOME/Applications/CLion.app"
 ```
 
-The build expects the VS Code extension checkout next to this folder (`../vscode`); change
-`sacVscodeDir` in `gradle.properties` if it lives elsewhere. `npm` and `node` must be on `PATH`
-for the build, since the language server is bundled with esbuild.
+`npm` and `node` must be on `PATH` for the build, since the language server is bundled with
+esbuild. To build against a VS Code extension checkout you are editing instead of the submodule,
+pass `-PsacVscodeDir=../vscode`.
+
+### Updating the VS Code extension
+
+```bash
+git -C vendor/vscode pull origin main
+```
+
+```bash
+git add vendor/vscode
+```
+
+Then rebuild and run the tests before committing the new submodule commit.
 
 ## Layout
 
 ```
+vendor/vscode/          git submodule: the SaC VS Code extension (server, grammar, snippets, docs)
 language-server/        JetBrains entry point of the language server (TypeScript)
   src/server.ts         upstream server.ts + formatting, documentSymbol, references, fallbacks
   src/vscodeShim.ts     tiny stand-in for the `vscode` module so shared VS Code code runs in the server
-  build.mjs             esbuild bundle of src/ + ../vscode/src
+  build.mjs             esbuild bundle of src/ + vendor/vscode/src
 src/main/kotlin/        plugin: LSP client descriptor, TextMate bundle provider, settings, actions
 src/test/kotlin/        headless CLion tests (server start, diagnostics, formatting, hover,
                         definition, structure view, highlighting, compile + run); the stdlib

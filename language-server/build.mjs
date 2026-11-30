@@ -5,7 +5,7 @@
  * VS Code extension sources; this script compiles them together with the small JetBrains entry in
  * `src/` so both editors share one implementation.
  *
- * Usage: node build.mjs [--vscode <path to vscode checkout>] [--out <output file>]
+ * Usage: node build.mjs [--vscode <path to vscode checkout, default ../vendor/vscode>] [--out <output file>]
  */
 import * as esbuild from "esbuild";
 import * as fs from "node:fs";
@@ -19,7 +19,7 @@ function readArg(name, fallback) {
   return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
 }
 
-const vscodeDir = path.resolve(readArg("--vscode", process.env.SAC_VSCODE_DIR ?? path.join(here, "..", "..", "vscode")));
+const vscodeDir = path.resolve(readArg("--vscode", process.env.SAC_VSCODE_DIR ?? path.join(here, "..", "vendor", "vscode")));
 const outFile = path.resolve(readArg("--out", path.join(here, "out", "server.js")));
 const tsconfig = path.join(vscodeDir, "tsconfig.json");
 
