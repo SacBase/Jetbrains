@@ -1,0 +1,237 @@
+/**
+ * Hover and go-to-definition fallbacks for when sac2c cannot answer (older compilers without the
+ * `-symbols` flag, missing stdlib, files that do not compile yet).
+ *
+ * The upstream server deliberately returns null in that case and leaves fallbacks to the client;
+ * the VS Code extension has the fallback code but no JetBrains client can run it, so it is reused
+ * here through the `vscode` shim. Fallback results come from the source text, the bundled
+ * docs/ folder and the SaC stdlib sources, so they are best-effort.
+ */
+import * as fs from "fs";
+import * as path from "path";
+import { pathToFileURL } from "url";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import type { Definition, Hover, Location, Position } from "vscode-languageserver/node";
+
+import { CONTROL_OR_RETURN_HEADER_PATTERN, FUNCTION_DEFINITION_CAPTURE_PATTERN } from "$constants/regex";
+import { provideHoverFallback } from "$extension/fallback/hover-info/hoverProvider";
+import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
+import { collectSacFiles, uriToFsPath } from "$util/documentUtils";
+import { splitNormalizedLines } from "$util/newlines";
+import { cloneRegex, escapeRegExp } from "$util/regex";
+import { maskNonCodeText } from "$util/sourceFile";
+
+import { findVariableDefinition, isCallSite } from "./variables";
+import * as shim from "./vscodeShim";
+
+/**
+ * Points the shimmed `vscode.workspace` / `vscode.extensions` at the current workspace.
+ */
+export function configureFallbacks(workspaceRoots: string[], extensionInstallRoot: string): void {
+  shim.workspace.workspaceFolders = workspaceRoots.map((root) => ({ uri: { fsPath: root } }));
+  shim.workspace.rootPath = workspaceRoots[0];
+  shim.setExtensionInstallPath(extensionInstallRoot);
+}
+
+/**
+ * Wraps an LSP TextDocument in the subset of `vscode.TextDocument` the fallback code uses.
+ */
+function toVscodeDocument(document: TextDocument): unknown {
+  const text = document.getText();
+  const lines = splitNormalizedLines(text);
+  const uri = document.uri;
+
+  return {
+    uri: { scheme: uri.startsWith("file:") ? "file" : uri.split(":")[0], fsPath: uriToFsPath(uri), toString: () => uri },
+    getText: () => text,
+    positionAt: (offset: number) => document.positionAt(offset),
+    lineAt: (line: number) => ({ text: lines[line] ?? "" }),
+    lineCount: lines.length,
+  };
+}
+
+export async function provideFallbackHover(document: TextDocument, position: Position): Promise<Hover | null> {
+  const hover = await provideHoverFallback(
+    toVscodeDocument(document) as Parameters<typeof provideHoverFallback>[0],
+    new shim.Position(position.line, position.character) as unknown as Parameters<typeof provideHoverFallback>[1],
+  );
+  if (!hover) {
+    return null;
+  }
+
+  const shimHover = hover as unknown as shim.Hover;
+  return {
+    contents: { kind: "markdown", value: shimHover.contents.value },
+    range: shimHover.range
+      ? {
+          start: { line: shimHover.range.start.line, character: shimHover.range.start.character },
+          end: { line: shimHover.range.end.line, character: shimHover.range.end.character },
+        }
+      : undefined,
+  };
+}
+
+export interface FallbackDefinitionQuery {
+  document: TextDocument;
+  position: Position;
+  workspaceRoots: string[];
+  openDocuments: TextDocument[];
+  excludedDirNames: Set<string>;
+  /** Extra sac2c arguments; `-L/-T <Stdlib>/lib` paths hint at where the stdlib sources live. */
+  compilerArgs: string[];
+}
+
+/**
+ * Finds SaC stdlib source folders (`<Stdlib>/src`): next to or above the workspace / document, and
+ * next to any `lib` folder passed to sac2c with -L or -T.
+ *
+ * The VS Code extension has a similar scanner (fallback/parser/navigation/stdlib.ts), but its
+ * name check uses `String.match` with a global regex and never matches, so it is not reused.
+ */
+function discoverStdlibSourceRoots(startDirs: string[], compilerArgs: string[]): string[] {
+  const candidates: string[] = [];
+
+  for (const startDir of startDirs) {
+    let current = path.resolve(startDir);
+    for (let depth = 0; depth < 5; depth += 1) {
+      candidates.push(path.join(current, "Stdlib", "src"));
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+      current = parent;
+    }
+  }
+
+  compilerArgs.forEach((arg, index) => {
+    if ((arg === "-L" || arg === "-T") && compilerArgs[index + 1]) {
+      candidates.push(path.join(path.dirname(path.resolve(compilerArgs[index + 1])), "src"));
+    }
+  });
+
+  return [...new Set(candidates)].filter((candidate) => fs.existsSync(candidate));
+}
+
+type DefinitionKind = "function" | "objdef";
+
+/**
+ * Definitions of [symbolName] in one file. Scans comment-masked source: the shared workspace
+ * scanner runs its definition regex on raw text, so a doc comment such as
+ * `@fn char[1] format(bool arr)` swallows the real definition below it.
+ */
+function definitionsInText(uri: string, text: string, symbolName: string, kinds: DefinitionKind[]): Location[] {
+  if (!text.includes(symbolName)) {
+    return [];
+  }
+
+  const masked = maskNonCodeText(text);
+  const fileDocument = TextDocument.create(uri, "sac", 0, text);
+  const starts: number[] = [];
+
+  if (kinds.includes("objdef")) {
+    // Global objects: `objdef TermFile stdout = createStdOut();`
+    const objdef = new RegExp(`^[ \\t]*objdef\\s+[^;=]*?\\b(${escapeRegExp(symbolName)})\\s*=`, "gm");
+    for (let match = objdef.exec(masked); match; match = objdef.exec(masked)) {
+      starts.push(match.index + match[0].lastIndexOf(symbolName));
+    }
+  }
+
+  if (kinds.includes("function")) {
+    const pattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
+    for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+      if (match[1] === symbolName && !CONTROL_OR_RETURN_HEADER_PATTERN.test(match[1])) {
+        starts.push(match.index + match[0].indexOf(symbolName));
+      }
+    }
+  }
+
+  return starts.map((start) => ({ uri, range: { start: fileDocument.positionAt(start), end: fileDocument.positionAt(start + symbolName.length) } }));
+}
+
+/**
+ * Definitions of [symbolName] in the .sac files under [roots] (open documents win over disk).
+ */
+function findDefinitionsByName(
+  symbolName: string,
+  kinds: DefinitionKind[],
+  roots: string[],
+  openDocuments: TextDocument[],
+  excludedDirNames: Set<string>,
+): Location[] {
+  const openText = new Map(openDocuments.map((document) => [document.uri, document.getText()]));
+  const locations: Location[] = [];
+  const seenFiles = new Set<string>();
+
+  for (const root of roots) {
+    for (const filePath of collectSacFiles(root, excludedDirNames)) {
+      const uri = pathToFileURL(filePath).toString();
+      if (seenFiles.has(uri)) {
+        continue;
+      }
+      seenFiles.add(uri);
+
+      let text = openText.get(uri);
+      if (text === undefined) {
+        try {
+          text = fs.readFileSync(filePath, "utf8");
+        } catch {
+          continue;
+        }
+      }
+      locations.push(...definitionsInText(uri, text, symbolName, kinds));
+    }
+  }
+
+  return locations;
+}
+
+/**
+ * Lookup order:
+ *  1. local variables / parameters (when the identifier is not called),
+ *  2. the current document (it may live outside the project, so the workspace scan can miss it)
+ *     together with the rest of the workspace,
+ *  3. SaC stdlib sources.
+ * Identifiers that are not called look for global objects (`objdef`) before functions.
+ * Stdlib functions generated by macros in .xsac files (sum, iota, ...) have no literal definition
+ * and are not found.
+ */
+export function provideFallbackDefinition(query: FallbackDefinitionQuery): Definition | null {
+  const symbol = getSymbolAtPosition(query.document, query.position);
+  if (!symbol) {
+    return null;
+  }
+
+  const symbolEnd = query.document.offsetAt({ line: query.position.line, character: symbol.end });
+  const called = isCallSite(query.document.getText(), symbolEnd);
+  if (!called) {
+    const variable = findVariableDefinition(query.document, query.position, symbol.name);
+    if (variable) {
+      return [variable];
+    }
+  }
+
+  const kinds: DefinitionKind[] = called ? ["function"] : ["objdef", "function"];
+  // Current document first, then the rest of the workspace (overloads may live in other files).
+  const seen = new Set<string>();
+  const projectLocations = [
+    ...definitionsInText(query.document.uri, query.document.getText(), symbol.name, kinds),
+    ...findDefinitionsByName(symbol.name, kinds, query.workspaceRoots, query.openDocuments, query.excludedDirNames),
+  ].filter((location) => {
+    const key = `${location.uri}:${location.range.start.line}:${location.range.start.character}`;
+    return !seen.has(key) && seen.add(key) !== undefined;
+  });
+  if (projectLocations.length > 0) {
+    return projectLocations;
+  }
+
+  const stdlibRoots = discoverStdlibSourceRoots(
+    [...query.workspaceRoots, path.dirname(uriToFsPath(query.document.uri))],
+    query.compilerArgs,
+  );
+  if (stdlibRoots.length === 0) {
+    return null;
+  }
+
+  const stdlibLocations = findDefinitionsByName(symbol.name, kinds, stdlibRoots, [], query.excludedDirNames);
+  return stdlibLocations.length > 0 ? stdlibLocations : null;
+}

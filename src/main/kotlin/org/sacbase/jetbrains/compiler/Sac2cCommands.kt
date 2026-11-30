@@ -1,0 +1,112 @@
+package org.sacbase.jetbrains.compiler
+
+import com.intellij.execution.ExecutionException
+import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.openapi.util.SystemInfo
+import org.sacbase.jetbrains.ExecutableLocator
+import org.sacbase.jetbrains.settings.SacSettings
+import java.io.File
+
+/**
+ * Builds sac2c command lines for the compile / run actions. Port of `createInvocation()` in the
+ * VS Code extension (`src/sac2c/invoke/compiler.ts`), honouring the local, wsl and docker backends.
+ *
+ * Commands always run in the source file's directory and refer to the file by name, which keeps the
+ * same script valid inside WSL and Docker.
+ */
+object Sac2cCommands {
+
+    /**
+     * Executable name produced for [source] (`foo` for `foo.sac`, or `a`). The nearest `.sac-config`
+     * (`OutputBase: a | file-name`) wins over the IDE setting, as in the VS Code extension.
+     */
+    fun outputBaseName(source: File): String {
+        val mode = SacConfigFile.outputBase(source) ?: SacSettings.getInstance().state.compilerOutputBase
+        return if (mode == "a") "a" else source.nameWithoutExtension
+    }
+
+    /** Files sac2c leaves next to the source; removed after a run, like in VS Code. */
+    fun artifactNames(source: File): List<String> {
+        val base = outputBaseName(source)
+        return listOf(base, "$base.c", "$base.i", "$base.o")
+    }
+
+    private fun sac2cArgs(source: File): List<String> =
+        SacSettings.getInstance().extraArgs + listOf("-o", outputBaseName(source), source.name)
+
+    /** Compiles [source] into an executable next to it. */
+    fun compile(source: File): GeneralCommandLine {
+        val settings = SacSettings.getInstance()
+        return when (settings.state.executionBackend) {
+            "wsl" -> inWsl(source, listOf(remoteSac2c()) + sac2cArgs(source))
+            "docker" -> inDocker(source, listOf(remoteSac2c()) + sac2cArgs(source))
+            else -> {
+                val sac2c = ExecutableLocator.sac2c()
+                    ?: throw ExecutionException("sac2c not found. Install it or set its path in Settings | Languages & Frameworks | SaC.")
+                GeneralCommandLine(listOf(sac2c.absolutePath) + sac2cArgs(source)).inDirectoryOf(source)
+            }
+        }
+    }
+
+    /** Compiles [source], runs the executable and removes the generated files afterwards. */
+    fun compileAndRun(source: File): GeneralCommandLine {
+        val settings = SacSettings.getInstance()
+        val backend = settings.state.executionBackend
+        val executable = outputBaseName(source)
+
+        if (backend == "local" && SystemInfo.isWindows) {
+            val compile = compile(source).commandLineString
+            return GeneralCommandLine("cmd.exe", "/c", "$compile && .\\$executable.exe").inDirectoryOf(source)
+        }
+
+        val sac2c = if (backend == "local") {
+            ExecutableLocator.sac2c()?.absolutePath
+                ?: throw ExecutionException("sac2c not found. Install it or set its path in Settings | Languages & Frameworks | SaC.")
+        } else {
+            remoteSac2c()
+        }
+
+        val compile = (listOf(sac2c) + sac2cArgs(source)).joinToString(" ") { shellQuote(it) }
+        val cleanup = artifactNames(source).joinToString(" ") { shellQuote(it) }
+        val script = "$compile && ${shellQuote("./$executable")}; status=\$?; rm -f $cleanup; exit \$status"
+        val shell = listOf("sh", "-c", script)
+
+        return when (backend) {
+            "wsl" -> inWsl(source, shell)
+            "docker" -> inDocker(source, shell)
+            else -> GeneralCommandLine(listOf("/bin/sh", "-c", script)).inDirectoryOf(source)
+        }
+    }
+
+    private fun remoteSac2c(): String = SacSettings.getInstance().state.compilerPath?.takeIf { it.isNotBlank() } ?: "sac2c"
+
+    private fun inWsl(source: File, command: List<String>): GeneralCommandLine {
+        if (!SystemInfo.isWindows) {
+            throw ExecutionException("The wsl backend is for Windows hosts. Use the local backend on Linux/macOS.")
+        }
+        val distribution = SacSettings.getInstance().state.wslDistribution.orEmpty().trim()
+        val args = buildList {
+            add("wsl.exe")
+            if (distribution.isNotEmpty()) addAll(listOf("-d", distribution))
+            add("--")
+            addAll(command)
+        }
+        return GeneralCommandLine(args).inDirectoryOf(source)
+    }
+
+    private fun inDocker(source: File, command: List<String>): GeneralCommandLine {
+        val settings = SacSettings.getInstance()
+        val image = settings.state.dockerImage.orEmpty().trim()
+        if (image.isEmpty()) {
+            throw ExecutionException("Set a Docker image in Settings | Languages & Frameworks | SaC to use the docker backend.")
+        }
+        val dir = source.parentFile.absolutePath
+        val args = listOf("docker", "run", "--rm", "-v", "$dir:/work", "-w", "/work") + settings.dockerArgs + image + command
+        return GeneralCommandLine(args).inDirectoryOf(source)
+    }
+
+    private fun GeneralCommandLine.inDirectoryOf(source: File): GeneralCommandLine =
+        withWorkDirectory(source.parentFile).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+}

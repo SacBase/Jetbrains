@@ -1,0 +1,25 @@
+# Gradle / IntelliJ Platform Gradle plugin
+.gradle/
+build/
+.intellijPlatform/
+.kotlin/
+local.properties
+
+# Language server (npm dependencies and the local esbuild output; Gradle bundles into build/)
+language-server/node_modules/
+language-server/out/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# OS / editor noise
+.DS_Store
+*.swp
+*~
+
+# Logs
+*.log

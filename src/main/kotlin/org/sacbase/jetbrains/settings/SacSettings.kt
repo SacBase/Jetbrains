@@ -1,0 +1,117 @@
+package org.sacbase.jetbrains.settings
+
+import com.intellij.openapi.components.BaseState
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.SimplePersistentStateComponent
+import com.intellij.openapi.components.State
+import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.service
+import com.intellij.util.execution.ParametersListUtil
+
+/**
+ * Application-level SaC settings. Mirrors the `sac.*` settings of the VS Code extension; the
+ * language server receives them through `workspace/configuration` (see [toWorkspaceConfiguration]).
+ */
+@Service(Service.Level.APP)
+@State(name = "SacSettings", storages = [Storage("sac.xml")])
+class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
+
+    class State : BaseState() {
+        // Language server
+        var languageServerEnabled by property(true)
+        var nodePath by string("")
+
+        // Diagnostics
+        var diagnosticsMode by string(DiagnosticsMode.ON_SAVE.value)
+        var diagnosticsDebounceMs by property(500)
+        var diagnosticsPresentation by string("smart")
+        var diagnosticsIncludeRelatedInformation by property(true)
+        var diagnosticsIncludeStackInMessage by property(true)
+        var diagnosticsMaxStackFrames by property(5)
+        // Off by default: unlike VS Code's Problems panel, the IDE never shows LSP diagnostics for
+        // files that are not open, so a project-wide scan only costs one sac2c run per file.
+        var workspaceScanEnabled by property(false)
+        var workspaceScanOnInitialize by property(true)
+        var workspaceScanExcludeDirectories by string(".git, node_modules, out, build, cmake-build-debug, cmake-build-release")
+
+        // Compiler
+        var compilerPath by string("")
+        var executionBackend by string("local")
+        var wslDistribution by string("")
+        var dockerImage by string("")
+        var dockerRunArgs by string("")
+        var compilerExtraArgs by string("")
+        var compilerOutputBase by string("file-name")
+        var messagingEnabled by property(true)
+        var compilerTrace by string("off")
+
+        // Formatter
+        var formatEnabled by property(true)
+        var formatIndentSize by property(4)
+        var formatNormalizeGuards by property(true)
+        var formatExpandInlineWithLoops by property(true)
+        var formatExpandInlineComprehensions by property(true)
+        var formatSplitInlineGuards by property(true)
+    }
+
+    enum class DiagnosticsMode(val value: String, val label: String) {
+        ON_SAVE("onSave", "On save"),
+        ON_TYPE("onType", "While typing"),
+        MANUAL("manual", "Manual (off)"),
+    }
+
+    val extraArgs: List<String> get() = splitArgs(state.compilerExtraArgs)
+    val dockerArgs: List<String> get() = splitArgs(state.dockerRunArgs)
+
+    /**
+     * The `sac` configuration section in the shape the language server's `updateSettings()` expects.
+     */
+    fun toWorkspaceConfiguration(): Map<String, Any?> {
+        val s = state
+        val excluded = s.workspaceScanExcludeDirectories.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        return mapOf(
+            "diagnostics" to mapOf(
+                "mode" to s.diagnosticsMode,
+                "debounceMs" to s.diagnosticsDebounceMs,
+                "presentation" to s.diagnosticsPresentation,
+                "includeRelatedInformation" to s.diagnosticsIncludeRelatedInformation,
+                "includeStackInMessage" to s.diagnosticsIncludeStackInMessage,
+                "maxStackFrames" to s.diagnosticsMaxStackFrames,
+                "workspaceScan" to mapOf(
+                    "enabled" to s.workspaceScanEnabled,
+                    "onInitialize" to s.workspaceScanOnInitialize,
+                    "onConfigurationChange" to false,
+                    "excludeDirectories" to excluded,
+                ),
+            ),
+            "compiler" to mapOf(
+                // Bundled compiler channels are a VS Code packaging feature; JetBrains uses a system sac2c.
+                "channel" to "system",
+                "path" to s.compilerPath.orEmpty(),
+                "executionBackend" to s.executionBackend,
+                "wsl" to mapOf("distribution" to s.wslDistribution.orEmpty()),
+                "docker" to mapOf("image" to s.dockerImage.orEmpty(), "runArgs" to dockerArgs),
+                "extraArgs" to extraArgs,
+                "outputBase" to s.compilerOutputBase,
+                "messaging" to mapOf("enabled" to s.messagingEnabled),
+                "trace" to s.compilerTrace,
+            ),
+            "format" to mapOf(
+                "enable" to s.formatEnabled,
+                "indentSize" to s.formatIndentSize,
+                "normalizeGuards" to s.formatNormalizeGuards,
+                "expandInlineWithLoops" to s.formatExpandInlineWithLoops,
+                "expandInlineComprehensions" to s.formatExpandInlineComprehensions,
+                "splitInlineGuards" to s.formatSplitInlineGuards,
+            ),
+        )
+    }
+
+    companion object {
+        fun getInstance(): SacSettings = service()
+
+        /** Splits a command-line style string, honouring quotes. */
+        fun splitArgs(value: String?): List<String> =
+            if (value.isNullOrBlank()) emptyList() else ParametersListUtil.parse(value)
+    }
+}

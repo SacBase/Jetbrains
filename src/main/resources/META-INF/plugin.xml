@@ -1,0 +1,64 @@
+<idea-plugin>
+    <id>org.sacbase.sac</id>
+    <name>SaC (Single Assignment C) Language Support</name>
+    <vendor url="https://github.com/SacBase">SacBase</vendor>
+
+    <description><![CDATA[
+    Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
+    <ul>
+      <li>Syntax highlighting, brackets, comments and snippets for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
+      <li>Compiler diagnostics from <code>sac2c</code> as you save or type</li>
+      <li>Hover documentation, go to definition and find usages</li>
+      <li>Code formatting (Reformat Code) with <code>.sac-format</code> support</li>
+      <li>Structure view</li>
+      <li>Compile and run actions (local, WSL or Docker backend)</li>
+    </ul>
+    The language server is shared with the SaC VS Code extension and requires Node.js 18+.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+    <depends>org.jetbrains.plugins.textmate</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <platform.lsp.integrationProvider implementation="org.sacbase.jetbrains.lsp.SacLspIntegrationProvider"/>
+        <fileIconProvider implementation="org.sacbase.jetbrains.SacFileIconProvider"/>
+        <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
+                                 id="org.sacbase.sac.settings" displayName="SaC"/>
+        <notificationGroup id="SaC" displayType="BALLOON"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.intellij.textmate">
+        <bundleProvider implementation="org.sacbase.jetbrains.textmate.SacTextMateBundleProvider"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="org.sacbase.jetbrains.textmate.SacTextMateReloader"
+                  topic="com.intellij.ide.plugins.DynamicPluginListener"/>
+    </applicationListeners>
+
+    <actions>
+        <group id="org.sacbase.sac.ToolsMenu" text="SaC" popup="true" icon="/icons/sac.svg">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="org.sacbase.sac.RunFile" class="org.sacbase.jetbrains.actions.RunSacFileAction"
+                    text="Run SaC File" description="Compile the selected .sac file with sac2c and run it"
+                    icon="AllIcons.Actions.Execute"/>
+            <action id="org.sacbase.sac.CompileFile" class="org.sacbase.jetbrains.actions.CompileSacFileAction"
+                    text="Compile SaC File" description="Compile the selected .sac file with sac2c"
+                    icon="AllIcons.Actions.Compile"/>
+            <separator/>
+            <action id="org.sacbase.sac.GenerateFormatConfig" class="org.sacbase.jetbrains.actions.GenerateFormatConfigAction"
+                    text="Generate .sac-format File" description="Create a default .sac-format file in the project root"/>
+            <action id="org.sacbase.sac.GenerateCompilerConfig" class="org.sacbase.jetbrains.actions.GenerateCompilerConfigAction"
+                    text="Generate .sac-config File" description="Create a default .sac-config file in the project root"/>
+        </group>
+
+        <group id="org.sacbase.sac.ContextActions">
+            <separator/>
+            <reference ref="org.sacbase.sac.RunFile"/>
+            <reference ref="org.sacbase.sac.CompileFile"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </group>
+    </actions>
+</idea-plugin>
