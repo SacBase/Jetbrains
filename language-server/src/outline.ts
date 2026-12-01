@@ -47,38 +47,74 @@ export function extractTypeSymbols(document: TextDocument): LspDocumentSymbol[] 
   const symbols: LspDocumentSymbol[] = [];
   const range = (start: number, end: number): LspRange => ({ start: document.positionAt(start), end: document.positionAt(end) });
 
-  const structPattern = new RegExp(STRUCT_DEFINITION_PATTERN.source, STRUCT_DEFINITION_PATTERN.flags);
-  for (let match = structPattern.exec(masked); match; match = structPattern.exec(masked)) {
-    const name = match[1];
-    const nameStart = match.index + match[0].indexOf(name, match[0].indexOf("struct") + "struct".length);
-    const openBrace = match.index + match[0].lastIndexOf("{");
+  // Brace depth before each offset, so nested structs are handled by their parent.
+  const depth: number[] = new Array(masked.length + 1);
+  for (let index = 0, level = 0; index <= masked.length; index += 1) {
+    depth[index] = level;
+    if (masked[index] === "{") level += 1;
+    else if (masked[index] === "}") level = Math.max(0, level - 1);
+  }
+
+  /** A struct whose `struct` keyword is at `start`: fields, nested structs and the fields they declare. */
+  const structSymbol = (start: number, name: string, nameStart: number, openBrace: number): LspDocumentSymbol => {
     const closeBrace = findMatchingBrace(text, openBrace, masked);
     const semicolon = masked.indexOf(";", closeBrace);
     const end = semicolon >= 0 && masked.slice(closeBrace + 1, semicolon).trim() === "" ? semicolon + 1 : closeBrace + 1;
+    const bodyStart = openBrace + 1;
+    const bodyDepth = depth[bodyStart];
+    const children: LspDocumentSymbol[] = [];
 
-    const fields: LspDocumentSymbol[] = [];
-    const body = masked.slice(openBrace + 1, closeBrace);
+    // Nested struct definitions directly in this body. Their bodies are blanked below, so
+    // `struct Inner { ... } inner;` reads as a field `inner` of type `struct Inner`.
+    let flat = masked.slice(bodyStart, closeBrace);
+    const nestedPattern = /\bstruct\s+([A-Za-z_]\w*)\s*\{/g;
+    for (let nested = nestedPattern.exec(flat); nested; nested = nestedPattern.exec(flat)) {
+      const nestedStart = bodyStart + nested.index;
+      if (depth[nestedStart] !== bodyDepth) {
+        continue;
+      }
+      const nestedOpen = nestedStart + nested[0].lastIndexOf("{");
+      const nestedNameStart = nestedStart + nested[0].indexOf(nested[1], "struct".length);
+      const child = structSymbol(nestedStart, nested[1], nestedNameStart, nestedOpen);
+      children.push(child);
+      const nestedClose = findMatchingBrace(text, nestedOpen, masked);
+      flat = flat.slice(0, nestedOpen - bodyStart) + " ".repeat(nestedClose - nestedOpen + 1) + flat.slice(nestedClose + 1 - bodyStart);
+      nestedPattern.lastIndex = nestedClose + 1 - bodyStart;
+    }
+
     const fieldPattern = new RegExp(STRUCT_FIELD_PATTERN.source, STRUCT_FIELD_PATTERN.flags);
-    for (let field = fieldPattern.exec(body); field; field = fieldPattern.exec(body)) {
-      const fieldNameStart = openBrace + 1 + field.index + field[0].lastIndexOf(field[2]);
-      const fieldStart = openBrace + 1 + field.index + (field[0].length - field[0].trimStart().length);
-      fields.push({
+    for (let field = fieldPattern.exec(flat); field; field = fieldPattern.exec(flat)) {
+      const fieldNameStart = bodyStart + field.index + field[0].lastIndexOf(field[2]);
+      const fieldStart = bodyStart + field.index + (field[0].length - field[0].trimStart().length);
+      children.push({
         name: field[2],
-        detail: field[1].trim(),
+        detail: field[1].trim().replace(/\s+/g, " "),
         kind: SymbolKind.Field,
-        range: range(fieldStart, openBrace + 1 + field.index + field[0].length),
+        range: range(fieldStart, bodyStart + field.index + field[0].length),
         selectionRange: range(fieldNameStart, fieldNameStart + field[2].length),
       });
     }
+    children.sort((left, right) => left.selectionRange.start.line - right.selectionRange.start.line || left.selectionRange.start.character - right.selectionRange.start.character);
 
-    symbols.push({
+    return {
       name,
       detail: "struct",
       kind: SymbolKind.Struct,
-      range: range(match.index + (match[0].length - match[0].trimStart().length), end),
+      range: range(start, end),
       selectionRange: range(nameStart, nameStart + name.length),
-      children: fields,
-    });
+      children,
+    };
+  };
+
+  const structPattern = new RegExp(STRUCT_DEFINITION_PATTERN.source, STRUCT_DEFINITION_PATTERN.flags);
+  for (let match = structPattern.exec(masked); match; match = structPattern.exec(masked)) {
+    const start = match.index + (match[0].length - match[0].trimStart().length);
+    if (depth[start] !== 0) {
+      continue; // nested: listed under its parent
+    }
+    const name = match[1];
+    const nameStart = match.index + match[0].indexOf(name, match[0].indexOf("struct") + "struct".length);
+    symbols.push(structSymbol(start, name, nameStart, match.index + match[0].lastIndexOf("{")));
   }
 
   const typedefPattern = new RegExp(TYPEDEF_PATTERN.source, TYPEDEF_PATTERN.flags);

@@ -358,6 +358,31 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(fixture.editor.document.text.contains("x = { iv -> expression | iv < shape };"))
     }
 
+    fun testStructureViewNestsInnerStructs() {
+        openAndWaitForServer(
+            "nested.sac",
+            "struct Hoi {\n int a;\n char b;\n struct Hoi2 {\n  int a;\n  char b;\n } hi;\n};\n\nint main()\n{\n    return 0;\n}\n",
+        )
+
+        fun tree(element: com.intellij.ide.util.treeView.smartTree.TreeElement): String {
+            val children = element.children
+            val name = element.presentation.presentableText.orEmpty()
+            return if (children.isEmpty()) name else "$name(${children.joinToString(", ") { tree(it) }})"
+        }
+
+        var outline = ""
+        waitUntil("structure view with nested struct") {
+            val builder = com.intellij.lang.LanguageStructureViewBuilder.getInstance().getStructureViewBuilder(fixture.file)
+                as? com.intellij.ide.structureView.TreeBasedStructureViewBuilder
+            val model = builder?.createStructureViewModel(fixture.editor)
+            outline = model?.root?.children.orEmpty().joinToString(", ") { tree(it) }
+            model?.let { com.intellij.openapi.util.Disposer.dispose(it) }
+            outline.contains("Hoi2")
+        }
+        println("Structure view: $outline")
+        assertEquals("Hoi(a, b, Hoi2(a, b), hi), main", outline)
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
