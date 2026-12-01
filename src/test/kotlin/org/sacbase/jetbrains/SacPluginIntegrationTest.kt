@@ -640,6 +640,28 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals(listOf("Import 'h' from B (use B: { h })", "Import 'h' from C (use C: { h })"), titles)
     }
 
+    fun testNewSacFileKinds() {
+        val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("org.sacbase.sac.NewFile")
+        assertTrue("registered in New: $action", action is org.sacbase.jetbrains.actions.NewSacFileAction)
+        val newGroup = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("NewGroup") as com.intellij.openapi.actionSystem.DefaultActionGroup
+        assertTrue(newGroup.getChildActionsOrStubs().any { com.intellij.openapi.actionSystem.ActionManager.getInstance().getId(it) == "org.sacbase.sac.NewFile" })
+
+        val directory = fixture.psiManager.findDirectory(fixture.tempDirFixture.findOrCreateDir("newfiles"))!!
+        fun create(kind: String, name: String): String {
+            val method = action.javaClass.getDeclaredMethod("createFile", String::class.java, String::class.java, com.intellij.psi.PsiDirectory::class.java)
+            method.isAccessible = true
+            val file = method.invoke(action, name, kind, directory) as com.intellij.psi.PsiFile
+            val editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(fixture.project).selectedTextEditor!!
+            // Accept the template fields as they are.
+            com.intellij.codeInsight.template.impl.TemplateManagerImpl.getTemplateState(editor)?.gotoEnd(false)
+            assertEquals(name.removeSuffix(".sac") + ".sac", file.name)
+            return editor.document.text
+        }
+        assertEquals("int main()\n{\n    return 0;\n}\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_MAIN, "prog"))
+        assertEquals("module Geometry;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_MODULE, "Geometry.sac"))
+        assertEquals("class Counter;\n\nclasstype int;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_CLASS, "Counter"))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
