@@ -80,9 +80,11 @@ class SacConfigurable : BoundSearchableConfigurable("SaC", "org.sacbase.sac.sett
                         { SacSettings.DiagnosticsMode.entries.firstOrNull { it.value == settings.diagnosticsMode } ?: SacSettings.DiagnosticsMode.ON_SAVE },
                         { settings.diagnosticsMode = (it ?: SacSettings.DiagnosticsMode.ON_SAVE).value },
                     )
+                    .comment("Files are also checked when they are opened. <i>While typing</i> checks the unsaved editor text once you pause; <i>on save</i> checks right away when the file is saved.")
             }
-            row("Debounce (ms):") {
+            row("Typing pause (ms):") {
                 intTextField(100..10_000).bindIntText(settings::diagnosticsDebounceMs)
+                    .comment("How long to wait after the last keystroke before checking while typing.")
             }
             row("Presentation:") {
                 comboBox(listOf("smart", "expanded", "hybrid"))

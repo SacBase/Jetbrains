@@ -70,6 +70,22 @@ let formatSettings: FormatSettings = DEFAULT_FORMAT_SETTINGS;
 const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
+ * When sac2c diagnostics run. The shared settings only know onSave / onType / manual, so the
+ * JetBrains-only "both" (while typing and on save) is read from the raw configuration.
+ */
+type DiagnosticsTrigger = "onSave" | "onType" | "both" | "manual";
+let diagnosticsTrigger: DiagnosticsTrigger = "onSave";
+
+function readDiagnosticsTrigger(configuration: unknown): DiagnosticsTrigger {
+  const sac = (configuration as { sac?: { diagnostics?: { mode?: unknown } } } | null)?.sac;
+  const mode = sac?.diagnostics?.mode;
+  return mode === "onType" || mode === "both" || mode === "manual" ? mode : "onSave";
+}
+
+const checksWhileTyping = (): boolean => diagnosticsTrigger === "onType" || diagnosticsTrigger === "both";
+const checksOnSave = (): boolean => diagnosticsTrigger === "onSave" || diagnosticsTrigger === "both";
+
+/**
  * Diagnostics from two sources share one publish per document: sac2c's (through the shared
  * workflow, which calls sendDiagnostics) and the server's own unused-import hints.
  */
@@ -198,6 +214,7 @@ function createHoverDebugLogger(enabled: boolean, prefix: string): ((message: st
 function applyConfiguration(configuration: unknown): void {
   const previousCompiler = JSON.stringify([settings.compilerPath, settings.compilerExtraArgs, settings.executionBackend]);
   settings = updateSettings(configuration);
+  diagnosticsTrigger = readDiagnosticsTrigger(configuration);
   formatSettings = readFormatSettings(configuration);
 
   // Compiler-derived caches only depend on which sac2c runs and its library paths.
@@ -527,7 +544,7 @@ connection.onInitialized(() => {
   runSafely(
     (async () => {
       await pullConfiguration();
-      console.error(`[server] Configuration loaded. Diagnostics mode: ${settings.diagnosticsMode}`);
+      console.error(`[server] Configuration loaded. Diagnostics mode: ${diagnosticsTrigger}`);
       navigationRuntime(); // probe -symbols support up front so the first hover is already fast
       if (settings.workspaceScanEnabled && settings.workspaceScanOnInitialize) {
         await diagnosticsWorkflow.validateAllWorkspaceSacFiles();
@@ -562,12 +579,7 @@ documents.onDidOpen((event) => {
   prewarm(intelligenceContext(event.document));
   scheduleImportCheck(event.document);
 
-  if (settings.diagnosticsMode === "manual") {
-    return;
-  }
-
-  if (settings.diagnosticsMode === "onType") {
-    diagnosticsWorkflow.scheduleOnTypeValidation(event.document);
+  if (diagnosticsTrigger === "manual") {
     return;
   }
 
@@ -576,13 +588,13 @@ documents.onDidOpen((event) => {
 
 documents.onDidChangeContent((event) => {
   scheduleImportCheck(event.document);
-  if (settings.diagnosticsMode === "onType") {
+  if (checksWhileTyping()) {
     diagnosticsWorkflow.scheduleOnTypeValidation(event.document);
   }
 });
 
 documents.onDidSave((event) => {
-  if (settings.diagnosticsMode === "onSave") {
+  if (checksOnSave()) {
     runSafely(diagnosticsWorkflow.validateDocument(event.document), `save document validate (${event.document.uri})`);
   }
 });

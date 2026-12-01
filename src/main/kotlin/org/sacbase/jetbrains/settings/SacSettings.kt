@@ -59,6 +59,7 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
     enum class DiagnosticsMode(val value: String, val label: String) {
         ON_SAVE("onSave", "On save"),
         ON_TYPE("onType", "While typing"),
+        BOTH("both", "While typing and on save"),
         MANUAL("manual", "Manual (off)"),
     }
 
