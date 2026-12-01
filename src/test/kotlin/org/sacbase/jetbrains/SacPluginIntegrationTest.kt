@@ -149,6 +149,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         println("Run output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
 
         assertEquals("program exit code should pass through", 3, output.exitCode)
+        assertTrue("program output is announced: ${output.stdout}", output.stdout.contains("=== Running ./exitcode ==="))
         val leftovers = org.sacbase.jetbrains.compiler.Sac2cCommands.artifactNames(sourceFile)
             .map { java.io.File(sourceFile.parentFile, it) }
             .filter { it.exists() }
@@ -221,6 +222,23 @@ class SacPluginIntegrationTest : UsefulTestCase() {
             )
         }
         assertEquals("total occurs 4 times in scale()", 4, references?.size)
+    }
+
+    fun testRunGutterOnMainAndSourceFlags() {
+        val text = "int helper()\n{\n    return 1;\n}\n\n// Runs with extra checks\n// sac2c: -check tc -noprelude\nint main()\n{\n    return helper();\n}\n"
+        val file = fixture.addFileToProject("gutter.sac", text).virtualFile
+        fixture.configureFromTempProjectFile("gutter.sac")
+
+        val gutters = fixture.findAllGutters()
+        println("Gutters: ${gutters.map { it.tooltipText }}")
+        assertEquals("exactly one run marker, on main", 1, gutters.count { it.tooltipText == "Run gutter.sac" })
+
+        assertEquals(listOf("-check", "tc", "-noprelude"), org.sacbase.jetbrains.compiler.SourceFlags.parse(text))
+        val commandLine = org.sacbase.jetbrains.compiler.Sac2cCommands.compile(java.io.File(file.path)).parametersList.list
+        assertTrue("flags reach sac2c: $commandLine", commandLine.containsAll(listOf("-check", "tc", "-noprelude")))
+
+        val sacTest = "// SAC_TEST|SAC2C_FLAGS += -noprelude -ecc \$(EXTRA)\nint main() { return 0; }\n"
+        assertEquals(listOf("-noprelude", "-ecc"), org.sacbase.jetbrains.compiler.SourceFlags.parse(sacTest))
     }
 
     fun testCompletionAndVariableTypeHover() {

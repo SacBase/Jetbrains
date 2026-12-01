@@ -23,6 +23,8 @@
     <extensions defaultExtensionNs="com.intellij">
         <platform.lsp.integrationProvider implementation="org.sacbase.jetbrains.lsp.SacLspIntegrationProvider"/>
         <fileIconProvider implementation="org.sacbase.jetbrains.SacFileIconProvider"/>
+        <!-- .sac files are TextMate files; their PSI language is "textmate". -->
+        <codeInsight.lineMarkerProvider language="textmate" implementationClass="org.sacbase.jetbrains.run.SacMainLineMarkerProvider"/>
         <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
                                  id="org.sacbase.sac.settings" displayName="SaC"/>
         <notificationGroup id="SaC" displayType="BALLOON"/>

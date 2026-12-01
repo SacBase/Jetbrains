@@ -24,7 +24,7 @@ import java.io.File
  */
 abstract class SacFileAction(private val verb: String) : DumbAwareAction() {
 
-    protected abstract fun commandLine(source: File): GeneralCommandLine
+    abstract fun commandLine(source: File): GeneralCommandLine
 
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
@@ -38,7 +38,8 @@ abstract class SacFileAction(private val verb: String) : DumbAwareAction() {
         selectedSacFiles(e).forEach { launch(project, it) }
     }
 
-    private fun launch(project: Project, file: VirtualFile) {
+    /** Runs this action's sac2c command for [file] in the Run tool window. */
+    fun launch(project: Project, file: VirtualFile) {
         val source = File(file.path)
         try {
             val handler = KillableColoredProcessHandler(commandLine(source))

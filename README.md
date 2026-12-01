@@ -17,8 +17,23 @@ reimplemented, the plugin bundles them at build time.
 | Find usages (locals stay within their function) | language server |
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
-| Run / Compile SaC file (editor + project view context menu, Tools → SaC) | `sac2c` with the local, WSL or Docker backend |
+| Run button next to `main` (compiles, then runs the program); Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
+
+### sac2c flags per file
+
+Flags for Run / Compile can live in the file, in the comment block directly above `main`:
+
+```sac
+// sac2c: -check tc -noprelude
+int main()
+{
+    return 0;
+}
+```
+
+Lines of the sac2c test suite (`// SAC_TEST|SAC2C_FLAGS += …`) are picked up too. These flags are
+added after the **Extra sac2c arguments** setting; diagnostics do not use them.
 
 Settings live in **Settings → Languages & Frameworks → SaC** (node/sac2c paths, backend, extra
 arguments, diagnostics mode, formatter options).
