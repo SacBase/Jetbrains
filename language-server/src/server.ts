@@ -48,6 +48,7 @@ import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting
 import { provideFoldingRanges } from "./folding";
 import { type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
+import { provideFunctionHover } from "./overloads";
 import { provideReferences } from "./references";
 
 const connection = createConnection(ProposedFeatures.all);
@@ -222,6 +223,12 @@ connection.onHover(async (params: HoverParams): Promise<Hover | null> => {
     );
     if (compilerHover) {
       return compilerHover;
+    }
+
+    // Function calls: doc comments of the overloads the call can reach.
+    const functionHover = provideFunctionHover(intelligenceContext(document), params.position);
+    if (functionHover) {
+      return functionHover;
     }
 
     // Local variables and parameters: show their type.

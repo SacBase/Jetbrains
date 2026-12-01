@@ -442,6 +442,26 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("Geo:: also navigates to the module", 2, qualified.size)
     }
 
+    fun testFunctionHoverShowsOnlyMatchingOverloads() {
+        val text = "/** Scalar version. */\nint foo(int x) { return x; }\n\n/** Vector version. */\nint foo(int[.] v) { return 0; }\n\n" +
+            "// Square matrices only.\nint foo(int[n,n] m) { return 0; }\n\n/** Any rank. */\nint foo(int[d:shp] a) { return 0; }\n\n" +
+            "double foo(double x) { return x; }\n\nint main()\n{\n    v = [1, 2];\n    a = foo(1);\n    b = foo(v);\n    c = foo([[1, 2, 3], [4, 5, 6]]);\n    return 0;\n}\n"
+        openAndWaitForServer("overloads.sac", text)
+
+        val scalar = hoverText(positionOf("a = foo", 5))
+        println("Hover foo(1): $scalar")
+        assertTrue(scalar, scalar.contains("2 overloads of `foo` can match this call") && scalar.contains("(3 ruled out)"))
+        assertTrue("current file first, documented first: $scalar", scalar.indexOf("Scalar version.") in 0 until scalar.indexOf("Any rank."))
+
+        val vector = hoverText(positionOf("b = foo", 5))
+        println("Hover foo(v): $vector")
+        assertTrue(vector, vector.contains("Vector version.") && vector.contains("Any rank.") && !vector.contains("Square") && !vector.contains("Scalar"))
+
+        val matrix = hoverText(positionOf("c = foo", 5))
+        println("Hover foo(2x3): $matrix")
+        assertTrue("int[n,n] cannot take a 2x3 matrix: $matrix", !matrix.contains("Square") && matrix.contains("Any rank."))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

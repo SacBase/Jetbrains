@@ -17,7 +17,7 @@ reimplemented, the plugin bundles them at build time.
 | Go to definition: functions (same file and same argument count first), variables, parameters, `objdef` globals, structs, typedefs, Stdlib sources | language server (`sac2c -symbols` when the compiler supports it) |
 | Find usages (locals stay within their function) | language server |
 | Module names after `use` / `import` and in `Module::f`: go to declaration (a list when several files declare the module) and hover with each module's header comment | language server (workspace and Stdlib sources, `.sac` and `.xsac`) |
-
+| Hover on a call: the doc comments of the overloads it can resolve to. Overloads are ruled out by argument count and, where argument types are known, by the type hierarchy (`int` ⊂ `int[*]`, `int[3]` ⊂ `int[.]` ⊂ `int[+]`) and type patterns (`int[n,n]`, `int[d:shp]`, `int[3:shp]`); current file first, then documented ones, then used modules | language server |
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
 | Spell checking in comments; TODO / FIXME highlighted in comments and listed in the TODO tool window | TextMate plugin (spelling), plugin (comment detection for TODOs) |

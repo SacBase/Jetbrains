@@ -52,13 +52,13 @@ const BASIC_TYPES = ["int", "double", "float", "bool", "char", "byte", "short", 
 // Models: current document, workspace, stdlib sources
 // ---------------------------------------------------------------------------------------------
 
-interface Models {
+export interface Models {
   current: SacSourceModel;
   project: ModelEntry[];
   stdlib: ModelEntry[];
 }
 
-function collectModels(context: IntelligenceContext): Models {
+export function collectModels(context: IntelligenceContext): Models {
   const openTexts = new Map(context.openDocuments.map((document) => [document.uri, document.getText()]));
   const current = parseSource(context.document.getText());
   const project = modelsUnder(context.workspaceRoots, context.excludedDirNames, openTexts).filter((entry) => entry.uri !== context.document.uri);
@@ -163,7 +163,7 @@ function elementType(type: string): string {
 /**
  * Best-effort type of an expression. [lookupVariable] resolves identifiers to their types.
  */
-function inferExpressionType(expression: string, models: Models, lookupVariable: (name: string) => string | null, depth = 0): string | null {
+export function inferExpressionType(expression: string, models: Models, lookupVariable: (name: string) => string | null, depth = 0): string | null {
   const expr = expression.trim().replace(/^\((.*)\)$/s, "$1").trim();
   if (depth > 6 || expr.length === 0) {
     return null;
@@ -261,7 +261,7 @@ function typeOfIntroduction(introduction: Introduction, models: Models, lookupVa
   }
 }
 
-function variableTypeResolver(document: TextDocument, models: Models, offset: number): (name: string) => string | null {
+export function variableTypeResolver(document: TextDocument, models: Models, offset: number): (name: string) => string | null {
   const locals = listLocals(document, offset + 1);
   const visiting = new Set<string>();
   const resolve = (name: string): string | null => {
