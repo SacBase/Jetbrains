@@ -391,6 +391,25 @@ export async function provideCompletion(context: IntelligenceContext, position: 
   const models = collectModels(context);
   const items = new Map<string, CompletionItem>();
 
+  // 0a. `#pragma effect A, B` -> global objects (objdef) from this file, the project and the Stdlib.
+  if (/^\s*#\s*pragma\s+effect\b[^\n]*$/.test(text.slice(lineStart, offset))) {
+    const ownModule = models.current.module;
+    const sources: { model: SacSourceModel; label: string }[] = [
+      { model: models.current, label: "this file" },
+      ...[...models.project, ...models.stdlib].map((entry) => ({ model: entry.model, label: path.basename(entry.filePath) })),
+    ];
+    for (const { model, label } of sources) {
+      for (const object of model.objects) {
+        const detail = `objdef ${object.type}${model.module ? ` (${model.module})` : ` (${label})`}`;
+        addItems(items, [{ label: object.name, kind: CompletionItemKind.Variable, detail }], model === models.current ? 0 : 1);
+        if (model.module && model.module !== ownModule) {
+          addItems(items, [{ label: `${model.module}::${object.name}`, kind: CompletionItemKind.Variable, detail }], 2);
+        }
+      }
+    }
+    return [...items.values()];
+  }
+
   // 0. After `Module::` -> the symbols that module exports (compiled module), else the functions in its sources.
   const qualified = /([A-Za-z_]\w*)\s*::\s*([A-Za-z_]\w*)?$/.exec(linePrefix);
   if (qualified) {

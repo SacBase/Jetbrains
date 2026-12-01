@@ -664,6 +664,21 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("class Counter;\n\nclasstype int;\n\nexport all;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_CLASS, "Counter"))
     }
 
+    fun testPragmaEffectCompletesObjdefs() {
+        fixture.addFileToProject("io/Term.sac", "module Term;\n\nexport all;\n\nobjdef int TheScreen = 0;\n")
+        openAndWaitForServer(
+            "effects.sac",
+            "objdef int counter = 0;\n\nint main()\n{\n    return 0;\n}\n\nint tick()\n#pragma effect \n{\n    return 0;\n}\n",
+        )
+        val (client, identifier) = lspIdentifier()
+        val items = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, positionOf("#pragma effect ", 15)))
+        }?.let { it.left ?: it.right?.items }.orEmpty().map { it.label }
+        println("pragma effect completion: $items")
+        assertTrue(items.toString(), items.containsAll(listOf("counter", "TheScreen", "Term::TheScreen")))
+        assertFalse("only objdefs: $items", items.contains("main") || items.contains("return"))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
