@@ -2,7 +2,6 @@ package org.sacbase.jetbrains.actions
 
 import com.intellij.codeInsight.template.Template
 import com.intellij.codeInsight.template.TemplateManager
-import com.intellij.codeInsight.template.impl.ConstantNode
 import com.intellij.ide.actions.CreateFileFromTemplateAction
 import com.intellij.ide.actions.CreateFileFromTemplateDialog
 import com.intellij.openapi.command.WriteCommandAction
@@ -18,8 +17,6 @@ import org.sacbase.jetbrains.SacPlugin
 
 /**
  * File | New | SaC File: asks for a name and a kind, creates `<name>.sac` and fills it in.
- * Module and class names (and the class type) are live-template fields, with the file name as
- * the default, so they can be changed right away.
  */
 class NewSacFileAction : CreateFileFromTemplateAction(), DumbAware {
 
@@ -55,24 +52,21 @@ class NewSacFileAction : CreateFileFromTemplateAction(), DumbAware {
         const val KIND_MODULE = "module"
         const val KIND_CLASS = "class"
 
-        /** The new file's content, with the module / class name and class type as template fields. */
+        /**
+         * The new file's content. Module and class names are the file name (sac2c warns when they
+         * differ); the caret ends on the empty line where the first function goes.
+         */
         fun template(project: Project, kind: String, name: String): Template {
             val template = TemplateManager.getInstance(project).createTemplate("", "")
             template.isToReformat = false
             when (kind) {
                 KIND_MODULE -> {
-                    template.addTextSegment("module ")
-                    template.addVariable("NAME", ConstantNode(name), ConstantNode(name), true)
-                    template.addTextSegment(";\n\n")
+                    template.addTextSegment("module $name;\n\nexport all;\n\n")
                     template.addEndVariable()
                     template.addTextSegment("\n")
                 }
                 KIND_CLASS -> {
-                    template.addTextSegment("class ")
-                    template.addVariable("NAME", ConstantNode(name), ConstantNode(name), true)
-                    template.addTextSegment(";\n\nclasstype ")
-                    template.addVariable("TYPE", ConstantNode("int"), ConstantNode("int"), true)
-                    template.addTextSegment(";\n\n")
+                    template.addTextSegment("class $name;\n\nclasstype int;\n\nexport all;\n\n")
                     template.addEndVariable()
                     template.addTextSegment("\n")
                 }

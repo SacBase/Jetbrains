@@ -658,8 +658,10 @@ class SacPluginIntegrationTest : UsefulTestCase() {
             return editor.document.text
         }
         assertEquals("int main()\n{\n    return 0;\n}\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_MAIN, "prog"))
-        assertEquals("module Geometry;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_MODULE, "Geometry.sac"))
-        assertEquals("class Counter;\n\nclasstype int;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_CLASS, "Counter"))
+        assertEquals("module Geometry;\n\nexport all;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_MODULE, "Geometry.sac"))
+        val editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(fixture.project).selectedTextEditor!!
+        assertEquals("caret on the empty line below export all", 4, editor.caretModel.logicalPosition.line)
+        assertEquals("class Counter;\n\nclasstype int;\n\nexport all;\n\n\n", create(org.sacbase.jetbrains.actions.NewSacFileAction.KIND_CLASS, "Counter"))
     }
 
     fun testFoldsFunctionsWithLoopsAndComments() {
