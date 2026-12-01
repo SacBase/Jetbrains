@@ -41,7 +41,8 @@ int main()
 }
 ```
 
-Lines of the sac2c test suite (`// SAC_TEST|SAC2C_FLAGS += …`) are picked up too. These flags are
+A comment line that holds nothing but flags (`// -check sp -b sim:ivs`) counts as well. Lines of
+the sac2c test suite (`// SAC_TEST|SAC2C_FLAGS += …`) are picked up too. These flags are
 added after the **Extra sac2c arguments** setting; diagnostics do not use them.
 
 ### Run configurations

@@ -237,6 +237,13 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         val commandLine = org.sacbase.jetbrains.compiler.Sac2cCommands.compile(java.io.File(file.path)).parametersList.list
         assertTrue("flags reach sac2c: $commandLine", commandLine.containsAll(listOf("-check", "tc", "-noprelude")))
 
+        assertEquals(
+            "a comment line holding only flags counts too",
+            listOf("-check", "sp", "-b", "sim:ivs"),
+            org.sacbase.jetbrains.compiler.SourceFlags.parse("// fixme hi\n\n// -check sp -b sim:ivs\nint main()\n{\n    return 0;\n}\n"),
+        )
+        assertEquals("prose is not flags", emptyList<String>(), org.sacbase.jetbrains.compiler.SourceFlags.parse("// run with care\nint main() { return 0; }\n"))
+
         val sacTest = "// SAC_TEST|SAC2C_FLAGS += -noprelude -ecc \$(EXTRA)\nint main() { return 0; }\n"
         assertEquals(listOf("-noprelude", "-ecc"), org.sacbase.jetbrains.compiler.SourceFlags.parse(sacTest))
     }
