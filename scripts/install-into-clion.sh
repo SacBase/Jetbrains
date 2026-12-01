@@ -38,4 +38,10 @@ rm -rf "$PLUGINS_DIR/sac-jetbrains"
 unzip -q "$ZIP" -d "$PLUGINS_DIR"
 
 echo "Starting CLion..."
-open -a "$APP"
+# Right after quitting, Launch Services sometimes refuses the first launch (error -600); retry.
+for attempt in 1 2 3; do
+  if open -a "$APP"; then
+    break
+  fi
+  sleep 3
+done
