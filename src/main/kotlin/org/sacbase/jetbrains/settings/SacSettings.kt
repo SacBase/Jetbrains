@@ -26,6 +26,7 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
         // Diagnostics
         var diagnosticsMode by string(DiagnosticsMode.ON_SAVE.value)
         var diagnosticsDebounceMs by property(500)
+        var diagnosticsDepth by string(DiagnosticsDepth.TYPECHECK.value)
         var diagnosticsPresentation by string("smart")
         var diagnosticsIncludeRelatedInformation by property(true)
         var diagnosticsIncludeStackInMessage by property(true)
@@ -63,6 +64,11 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
         MANUAL("manual", "Manual (off)"),
     }
 
+    enum class DiagnosticsDepth(val value: String, val label: String) {
+        TYPECHECK("typecheck", "Up to type checking (fast)"),
+        FULL("full", "Full compile"),
+    }
+
     val extraArgs: List<String> get() = splitArgs(state.compilerExtraArgs)
     val dockerArgs: List<String> get() = splitArgs(state.dockerRunArgs)
 
@@ -76,6 +82,7 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
             "diagnostics" to mapOf(
                 "mode" to s.diagnosticsMode,
                 "debounceMs" to s.diagnosticsDebounceMs,
+                "depth" to s.diagnosticsDepth,
                 "presentation" to s.diagnosticsPresentation,
                 "includeRelatedInformation" to s.diagnosticsIncludeRelatedInformation,
                 "includeStackInMessage" to s.diagnosticsIncludeStackInMessage,

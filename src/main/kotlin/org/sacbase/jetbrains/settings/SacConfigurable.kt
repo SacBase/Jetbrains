@@ -86,6 +86,14 @@ class SacConfigurable : BoundSearchableConfigurable("SaC", "org.sacbase.sac.sett
                 intTextField(100..10_000).bindIntText(settings::diagnosticsDebounceMs)
                     .comment("How long to wait after the last keystroke before checking while typing.")
             }
+            row("Check:") {
+                comboBox(SacSettings.DiagnosticsDepth.entries.toList(), renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it?.label })
+                    .bindItem(
+                        { SacSettings.DiagnosticsDepth.entries.firstOrNull { it.value == settings.diagnosticsDepth } ?: SacSettings.DiagnosticsDepth.TYPECHECK },
+                        { settings.diagnosticsDepth = (it ?: SacSettings.DiagnosticsDepth.TYPECHECK).value },
+                    )
+                    .comment("Type checking (<code>-btc</code>) finds parse, module and type errors in a fraction of a second. A full compile also runs the optimiser and the C compiler, which can take seconds, but reports the few errors found only there.")
+            }
             row("Presentation:") {
                 comboBox(listOf("smart", "expanded", "hybrid"))
                     .bindItem({ settings.diagnosticsPresentation ?: "smart" }, { settings.diagnosticsPresentation = it ?: "smart" })
