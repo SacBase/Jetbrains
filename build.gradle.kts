@@ -44,6 +44,7 @@ dependencies {
         }
         bundledPlugin("org.jetbrains.plugins.textmate")
         bundledPlugin("com.intellij.nativeDebug")
+        testBundledPlugin("tanvd.grazi")
         pluginVerifier()
         testFramework(TestFrameworkType.Platform)
     }

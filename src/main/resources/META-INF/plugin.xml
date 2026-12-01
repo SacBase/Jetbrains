@@ -12,6 +12,7 @@
       <li>Code formatting (Reformat Code) with <code>.sac-format</code> support</li>
       <li>Structure view</li>
       <li>Code folding for functions, with-loops and comments</li>
+      <li>Spell checking and TODO / FIXME highlighting in comments (also in the TODO tool window)</li>
       <li>Compile and run actions (local, WSL or Docker backend)</li>
       <li>SaC run configurations: source file, sac2c flags, program arguments; Run, and Debug with LLDB in CLion</li>
     </ul>
@@ -37,6 +38,8 @@
         <runConfigurationProducer implementation="org.sacbase.jetbrains.run.SacRunConfigurationProducer"/>
         <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
                                  id="org.sacbase.sac.settings" displayName="SaC"/>
+        <!-- TODO / FIXME in SaC comments (the TextMate builder does not find them). -->
+        <indexPatternBuilder implementation="org.sacbase.jetbrains.todo.SacIndexPatternBuilder" order="last"/>
         <notificationGroup id="SaC" displayType="BALLOON"/>
         <liveTemplateContext contextId="SAC" implementation="org.sacbase.jetbrains.templates.SacTemplateContextType"/>
         <defaultLiveTemplates file="/liveTemplates/SaC.xml"/>

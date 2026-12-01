@@ -383,6 +383,23 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("Hoi(a, b, Hoi2(a, b), hi), main", outline)
     }
 
+    fun testSpellingAndTodosInComments() {
+        val text = "// TODO: check the recieved value\n/* FIXME later */\nint main()\n{\n    TODOx = 1; // fine\n    return 0;\n}\n"
+        fixture.addFileToProject("todo.sac", text)
+        fixture.configureFromTempProjectFile("todo.sac")
+        fixture.enableInspections(com.intellij.grazie.spellcheck.GrazieSpellCheckingInspection())
+
+        val infos = fixture.doHighlighting()
+        val typos = infos.filter { it.inspectionToolId == "SpellCheckingInspection" }.map { it.text }
+        println("Typos: $typos")
+        val todos = com.intellij.psi.search.PsiTodoSearchHelper.getInstance(fixture.project).findTodoItems(fixture.file)
+            .map { fixture.editor.document.getText(it.textRange).trim() }
+        println("TODO items: $todos")
+        assertEquals(listOf("recieved"), typos)
+        assertEquals("TODO and FIXME in comments, not TODOx in code", listOf("FIXME later", "TODO: check the recieved value"), todos.sorted())
+        assertTrue("TODO is highlighted in the editor", infos.any { it.type.attributesKey == com.intellij.openapi.editor.colors.CodeInsightColors.TODO_DEFAULT_ATTRIBUTES })
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
