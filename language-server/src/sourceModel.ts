@@ -8,8 +8,7 @@ import * as os from "os";
 import * as path from "path";
 import { pathToFileURL } from "url";
 
-import { CONTROL_OR_RETURN_HEADER_PATTERN, FUNCTION_DEFINITION_CAPTURE_PATTERN } from "$constants/regex";
-import { collectSacFiles } from "$util/documentUtils";
+import { CONTROL_OR_RETURN_HEADER_PATTERN } from "$constants/regex";
 import { cloneRegex } from "$util/regex";
 import { findMatchingBrace, maskNonCodeText } from "$util/sourceFile";
 
@@ -87,18 +86,36 @@ function parseParameter(text: string): SacParameter | null {
 }
 
 /**
- * The function-header pattern can span several macro lines without semicolons
- * (`BUILT_IN(DIM)\nBUILT_IN(SHAPE)\n... int f(int x) {`), swallowing the real header. When the
- * matched parameter list contains a `)`, restart the scan right after the first `(` and return
- * true so the caller skips this match.
+ * Function definition headers: name, parameter list, an optional type-pattern guard and the
+ * opening brace (`int[.] f(int[n] a) | n > 0 {`). Extends the shared pattern with the guard.
  */
-export function skipSwallowedHeader(pattern: RegExp, match: RegExpExecArray): boolean {
-  const open = match[0].indexOf("(");
-  if (!match[0].slice(open + 1, match[0].lastIndexOf(")")).includes(")")) {
-    return false;
+export const FUNCTION_HEADER_PATTERN = /(?:\b|(?=[+\-*/=<>&|!%^~]))([A-Za-z_][A-Za-z0-9_]*|[+\-*/=<>&|!%^~]+)\s*\([^;{}]*\)(?:\s*\|[^;{}]*)?\s*\{/g;
+
+/**
+ * Offsets (within the match) of the parameter list of a header match, from its first `(` to the
+ * matching `)`; null when the match is not one header. The pattern can span several macro lines
+ * without semicolons (`BUILT_IN(DIM)\nBUILT_IN(SHAPE)\n... int f(int x) {`); then only a guard
+ * (`| ...`) may come between the parameters and the brace, which is not the case. For such
+ * matches the scan restarts right after the first `(`.
+ */
+export function headerParameters(pattern: RegExp, match: RegExpExecArray): { start: number; end: number } | null {
+  const text = match[0];
+  const open = text.indexOf("(");
+  let depth = 0;
+  let close = -1;
+  for (let index = open; index < text.length; index += 1) {
+    if (text[index] === "(") depth += 1;
+    else if (text[index] === ")" && --depth === 0) {
+      close = index;
+      break;
+    }
   }
-  pattern.lastIndex = match.index + open + 1;
-  return true;
+  const between = close < 0 ? "x" : text.slice(close + 1, text.length - 1).trim();
+  if (between !== "" && !between.startsWith("|")) {
+    pattern.lastIndex = match.index + open + 1;
+    return null;
+  }
+  return { start: open + 1, end: close };
 }
 
 /** Parses a whole file. */
@@ -111,9 +128,10 @@ export function parseSource(text: string): SacSourceModel {
     model.module = moduleMatch[1];
   }
 
-  const functionPattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
+  const functionPattern = cloneRegex(FUNCTION_HEADER_PATTERN);
   for (let match = functionPattern.exec(masked); match; match = functionPattern.exec(masked)) {
-    if (skipSwallowedHeader(functionPattern, match)) {
+    const parameterSpan = headerParameters(functionPattern, match);
+    if (!parameterSpan) {
       continue;
     }
     const name = match[1];
@@ -134,7 +152,7 @@ export function parseSource(text: string): SacSourceModel {
       continue;
     }
 
-    const params = match[0].slice(match[0].indexOf("(") + 1, match[0].lastIndexOf(")"));
+    const params = match[0].slice(parameterSpan.start, parameterSpan.end);
     const parameters = splitTopLevelCommas(params)
       .filter((param) => param !== "void" && param !== "...")
       .map(parseParameter)
@@ -206,6 +224,29 @@ export function modelForFile(filePath: string): SacSourceModel | null {
   }
 }
 
+/** .sac and .xsac files under [root]. */
+export function sacSourceFiles(root: string, excludedDirNames: Set<string>): string[] {
+  const files: string[] = [];
+  const visit = (dir: string, depth: number): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 12 && !excludedDirNames.has(entry.name) && !entry.name.startsWith(".")) visit(full, depth + 1);
+      } else if (/\.x?sac$/i.test(entry.name)) {
+        files.push(full);
+      }
+    }
+  };
+  visit(root, 0);
+  return files;
+}
+
 export interface ModelEntry {
   uri: string;
   filePath: string;
@@ -219,7 +260,7 @@ export function modelsUnder(roots: string[], excludedDirNames: Set<string>, open
   const entries: ModelEntry[] = [];
   const seen = new Set<string>();
   for (const root of roots) {
-    for (const filePath of collectSacFiles(root, excludedDirNames)) {
+    for (const filePath of sacSourceFiles(root, excludedDirNames)) {
       const uri = pathToFileURL(filePath).toString();
       if (seen.has(uri)) {
         continue;

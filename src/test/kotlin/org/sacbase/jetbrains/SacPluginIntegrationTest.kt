@@ -478,6 +478,31 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("main gets no usages lens: $titles", titles.none { it.startsWith("4:") && it.contains("usage") })
     }
 
+    fun testFunctionsWithTypePatternGuards() {
+        val text = "/** Guarded. */\ndouble goo(double[x] b, double[y] a) | (x > 0 ? 1 : y) > 15 {\n    return a;\n}\n\n" +
+            "int main()\n{\n    r = goo([1.0], [2.0]);\n    return 0;\n}\n"
+        openAndWaitForServer("guard.sac", text)
+        val (client, identifier) = lspIdentifier()
+
+        var lenses = emptyList<String>()
+        waitUntil("code lenses") {
+            lenses = client.sendRequestSync(15_000) { server ->
+                server.textDocumentService.codeLens(org.eclipse.lsp4j.CodeLensParams(identifier))
+            }.orEmpty().map { "${it.range.start.line}:${it.command.title}" }
+            lenses.isNotEmpty()
+        }
+        println("Guard lenses: $lenses")
+        assertTrue(lenses.toString(), "1:1 usage" in lenses)
+
+        val symbols = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.documentSymbol(org.eclipse.lsp4j.DocumentSymbolParams(identifier))
+        }.orEmpty().map { it.right?.name ?: it.left?.name }
+        assertTrue("structure view lists the guarded function: $symbols", "goo" in symbols)
+
+        val hover = hoverText(positionOf("r = goo", 5))
+        assertTrue(hover, hover.contains("double goo(double[x] b, double[y] a)") && hover.contains("Guarded."))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

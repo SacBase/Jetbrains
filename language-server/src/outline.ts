@@ -9,6 +9,7 @@ import { SymbolKind } from "vscode-languageserver/node";
 import { extractOutlineSymbols } from "$extension/fallback/parser/symbolExtractor";
 import { findMatchingBrace, maskNonCodeText } from "$util/sourceFile";
 
+import { formatSignature, parseSource } from "./sourceModel";
 import type { DocumentSymbol, Range } from "./vscodeShim";
 
 function toLspRange(range: Range): LspRange {
@@ -142,6 +143,28 @@ export function provideDocumentSymbols(document: TextDocument): LspDocumentSymbo
   // The extractor is typed against `vscode.TextDocument` but only calls getText() and positionAt().
   const symbols = extractOutlineSymbols(document as unknown as Parameters<typeof extractOutlineSymbols>[0]);
   const all = [...(symbols as unknown as DocumentSymbol[]).map(toLspSymbol), ...extractTypeSymbols(document)];
+
+  // Functions the shared extractor misses, such as ones with a type-pattern guard
+  // (`double f(double[x] a) | x > 0 {`).
+  const text = document.getText();
+  const masked = maskNonCodeText(text);
+  for (const fn of parseSource(text).functions) {
+    const start = document.positionAt(fn.offset);
+    if (all.some((symbol) => symbol.name === fn.name && symbol.selectionRange.start.line === start.line)) {
+      continue;
+    }
+    const lineStart = text.lastIndexOf("\n", fn.offset - 1) + 1;
+    const openBrace = masked.indexOf("{", fn.offset);
+    const closeBrace = openBrace >= 0 ? findMatchingBrace(text, openBrace, masked) : fn.offset + fn.name.length;
+    all.push({
+      name: fn.name,
+      detail: formatSignature(fn),
+      kind: SymbolKind.Function,
+      range: { start: document.positionAt(lineStart), end: document.positionAt(closeBrace + 1) },
+      selectionRange: { start, end: document.positionAt(fn.offset + fn.name.length) },
+      children: [],
+    });
+  }
 
   return all.sort((left, right) => left.range.start.line - right.range.start.line || left.range.start.character - right.range.start.character);
 }

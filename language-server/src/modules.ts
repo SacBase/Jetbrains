@@ -14,7 +14,9 @@ import type { Hover, Location, Position } from "vscode-languageserver/node";
 import { uriToFsPath } from "$util/documentUtils";
 import { maskNonCodeText } from "$util/sourceFile";
 
-import { discoverStdlibSourceRoots } from "./sourceModel";
+import { discoverStdlibSourceRoots, sacSourceFiles } from "./sourceModel";
+
+export { sacSourceFiles };
 
 export interface ModuleQuery {
   document: TextDocument;
@@ -144,29 +146,6 @@ export function searchRoots(workspaceRoots: string[], documentUri: string): stri
     return !relative.startsWith("..") && !path.isAbsolute(relative);
   });
   return inside ? workspaceRoots : [...workspaceRoots, dir];
-}
-
-/** .sac and .xsac files under [root]. */
-export function sacSourceFiles(root: string, excludedDirNames: Set<string>): string[] {
-  const files: string[] = [];
-  const visit = (dir: string, depth: number): void => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (depth < 12 && !excludedDirNames.has(entry.name) && !entry.name.startsWith(".")) visit(full, depth + 1);
-      } else if (/\.x?sac$/i.test(entry.name)) {
-        files.push(full);
-      }
-    }
-  };
-  visit(root, 0);
-  return files;
 }
 
 /** Every source file that declares module (or class) [name]: workspace first, then stdlib sources. */

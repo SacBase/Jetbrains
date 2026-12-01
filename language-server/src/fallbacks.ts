@@ -13,7 +13,7 @@ import { pathToFileURL } from "url";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Definition, Hover, Location, Position } from "vscode-languageserver/node";
 
-import { CONTROL_OR_RETURN_HEADER_PATTERN, FUNCTION_DEFINITION_CAPTURE_PATTERN } from "$constants/regex";
+import { CONTROL_OR_RETURN_HEADER_PATTERN } from "$constants/regex";
 import { provideHoverFallback } from "$extension/fallback/hover-info/hoverProvider";
 import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
 import { collectSacFiles, uriToFsPath } from "$util/documentUtils";
@@ -22,7 +22,7 @@ import { cloneRegex, escapeRegExp } from "$util/regex";
 import { maskNonCodeText } from "$util/sourceFile";
 
 import { findVariableDefinition, isCallSite } from "./variables";
-import { discoverStdlibSourceRoots, skipSwallowedHeader, splitTopLevelCommas } from "./sourceModel";
+import { discoverStdlibSourceRoots, FUNCTION_HEADER_PATTERN, headerParameters, splitTopLevelCommas } from "./sourceModel";
 import * as shim from "./vscodeShim";
 
 /**
@@ -121,9 +121,9 @@ function definitionsInText(uri: string, text: string, symbolName: string, kinds:
   }
 
   if (kinds.includes("function")) {
-    const pattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
+    const pattern = cloneRegex(FUNCTION_HEADER_PATTERN);
     for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
-      if (skipSwallowedHeader(pattern, match)) {
+      if (!headerParameters(pattern, match)) {
         continue;
       }
       if (match[1] === symbolName && !CONTROL_OR_RETURN_HEADER_PATTERN.test(match[1])) {

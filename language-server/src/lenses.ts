@@ -124,7 +124,8 @@ export function provideCodeLenses(query: LensQuery): CodeLens[] {
     const start = current.document.positionAt(fn.offset);
     const range = { start, end: current.document.positionAt(fn.offset + fn.name.length) };
     const overloads = definitions.get(fn.name)!;
-    if (overloads.length > 1) {
+    // Every program has a main; other programs' mains are not overloads of this one.
+    if (overloads.length > 1 && fn.name !== "main") {
       const fileCount = new Set(overloads.map((location) => location.uri)).size;
       const title = `${plural(overloads.length, "overload")} in ${plural(fileCount, "file")}`;
       lenses.push({ range, command: { title, command: SHOW_LOCATIONS_COMMAND, arguments: [`Overloads of ${fn.name}`, overloads] } });

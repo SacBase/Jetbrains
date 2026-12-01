@@ -10,11 +10,11 @@
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location, Position } from "vscode-languageserver/node";
 
-import { CONTROL_OR_RETURN_HEADER_PATTERN, FUNCTION_DEFINITION_CAPTURE_PATTERN } from "$constants/regex";
+import { CONTROL_OR_RETURN_HEADER_PATTERN } from "$constants/regex";
 import { cloneRegex, escapeRegExp } from "$util/regex";
 import { findMatchingBrace, maskNonCodeText } from "$util/sourceFile";
 
-import { skipSwallowedHeader } from "./sourceModel";
+import { FUNCTION_HEADER_PATTERN, headerParameters } from "./sourceModel";
 
 export interface FunctionSpan {
   /** Offset of the function name in the header. */
@@ -52,11 +52,12 @@ export function isCallSite(text: string, end: number): boolean {
  * Finds the innermost function whose header or body contains [offset].
  */
 export function findEnclosingFunction(masked: string, text: string, offset: number): FunctionSpan | null {
-  const pattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
+  const pattern = cloneRegex(FUNCTION_HEADER_PATTERN);
   let best: FunctionSpan | null = null;
 
   for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
-    if (skipSwallowedHeader(pattern, match)) {
+    const parameterSpan = headerParameters(pattern, match);
+    if (!parameterSpan) {
       continue;
     }
     // `if (...) {`, `while (...) {` etc. look like function headers to the pattern.
@@ -70,8 +71,8 @@ export function findEnclosingFunction(masked: string, text: string, offset: numb
       continue;
     }
 
-    const paramsStart = headerStart + match[0].indexOf("(") + 1;
-    const paramsEnd = headerStart + match[0].lastIndexOf(")");
+    const paramsStart = headerStart + parameterSpan.start;
+    const paramsEnd = headerStart + parameterSpan.end;
     if (!best || headerStart > best.headerStart) {
       best = { headerStart, paramsStart, paramsEnd, bodyEnd };
     }
