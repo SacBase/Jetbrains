@@ -86,6 +86,21 @@ function parseParameter(text: string): SacParameter | null {
   return match ? { type: match[1].trim(), name: match[2] } : null;
 }
 
+/**
+ * The function-header pattern can span several macro lines without semicolons
+ * (`BUILT_IN(DIM)\nBUILT_IN(SHAPE)\n... int f(int x) {`), swallowing the real header. When the
+ * matched parameter list contains a `)`, restart the scan right after the first `(` and return
+ * true so the caller skips this match.
+ */
+export function skipSwallowedHeader(pattern: RegExp, match: RegExpExecArray): boolean {
+  const open = match[0].indexOf("(");
+  if (!match[0].slice(open + 1, match[0].lastIndexOf(")")).includes(")")) {
+    return false;
+  }
+  pattern.lastIndex = match.index + open + 1;
+  return true;
+}
+
 /** Parses a whole file. */
 export function parseSource(text: string): SacSourceModel {
   const masked = maskNonCodeText(text);
@@ -98,6 +113,9 @@ export function parseSource(text: string): SacSourceModel {
 
   const functionPattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
   for (let match = functionPattern.exec(masked); match; match = functionPattern.exec(masked)) {
+    if (skipSwallowedHeader(functionPattern, match)) {
+      continue;
+    }
     const name = match[1];
     if (CONTROL_OR_RETURN_HEADER_PATTERN.test(name)) {
       continue;

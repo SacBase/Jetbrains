@@ -22,7 +22,7 @@ import { cloneRegex, escapeRegExp } from "$util/regex";
 import { maskNonCodeText } from "$util/sourceFile";
 
 import { findVariableDefinition, isCallSite } from "./variables";
-import { discoverStdlibSourceRoots, splitTopLevelCommas } from "./sourceModel";
+import { discoverStdlibSourceRoots, skipSwallowedHeader, splitTopLevelCommas } from "./sourceModel";
 import * as shim from "./vscodeShim";
 
 /**
@@ -123,6 +123,9 @@ function definitionsInText(uri: string, text: string, symbolName: string, kinds:
   if (kinds.includes("function")) {
     const pattern = cloneRegex(FUNCTION_DEFINITION_CAPTURE_PATTERN);
     for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+      if (skipSwallowedHeader(pattern, match)) {
+        continue;
+      }
       if (match[1] === symbolName && !CONTROL_OR_RETURN_HEADER_PATTERN.test(match[1])) {
         starts.push(match.index + match[0].indexOf(symbolName));
       }

@@ -14,6 +14,8 @@ import { CONTROL_OR_RETURN_HEADER_PATTERN, FUNCTION_DEFINITION_CAPTURE_PATTERN }
 import { cloneRegex, escapeRegExp } from "$util/regex";
 import { findMatchingBrace, maskNonCodeText } from "$util/sourceFile";
 
+import { skipSwallowedHeader } from "./sourceModel";
+
 export interface FunctionSpan {
   /** Offset of the function name in the header. */
   headerStart: number;
@@ -54,6 +56,9 @@ export function findEnclosingFunction(masked: string, text: string, offset: numb
   let best: FunctionSpan | null = null;
 
   for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    if (skipSwallowedHeader(pattern, match)) {
+      continue;
+    }
     // `if (...) {`, `while (...) {` etc. look like function headers to the pattern.
     if (CONTROL_OR_RETURN_HEADER_PATTERN.test(match[1])) {
       continue;
