@@ -22,7 +22,7 @@ class SacLspIntegrationProvider : LspIntegrationProvider {
             return
         }
 
-        if (ExecutableLocator.node() == null) {
+        if (ExecutableLocator.node(project) == null) {
             if (nodeWarningShown.compareAndSet(false, true)) {
                 SacNotifications.notifyWithSettings(
                     project,

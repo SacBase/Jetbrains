@@ -298,6 +298,33 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("overloads.sac:0", targets("f(1, 2)").first())
     }
 
+    fun testRelativeCompilerPathResolvesAgainstProjectRoot() {
+        val base = fixture.project.basePath!!
+        assertEquals(java.io.File(base, "cmake-build-debug/sac2c_d").path, SacSettings.resolvePath("cmake-build-debug/sac2c_d", fixture.project))
+        assertEquals("/opt/sac/bin/sac2c", SacSettings.resolvePath("/opt/sac/bin/sac2c", fixture.project))
+        assertEquals(System.getProperty("user.home") + "/bin/sac2c", SacSettings.resolvePath("~/bin/sac2c", fixture.project))
+
+        // The language server receives the resolved, absolute path when it exists in the project,
+        // and falls back to PATH ("") when a relative path does not exist in this project.
+        val tool = java.io.File(base, "build/sac2c")
+        tool.parentFile.mkdirs()
+        tool.writeText("#!/bin/sh\nexec sac2c \"$@\"\n")
+        tool.setExecutable(true)
+        SacSettings.getInstance().state.compilerPath = "build/sac2c"
+        try {
+            assertEquals(tool.path, SacSettings.getInstance().compilerPathFor(fixture.project))
+            assertEquals(tool.path, org.sacbase.jetbrains.ExecutableLocator.sac2c(fixture.project)?.path)
+            SacSettings.getInstance().state.compilerPath = "not/there/sac2c"
+            assertEquals("", SacSettings.getInstance().compilerPathFor(fixture.project))
+            assertNotNull("falls back to PATH", org.sacbase.jetbrains.ExecutableLocator.sac2c(fixture.project))
+            SacSettings.getInstance().state.compilerPath = "/definitely/missing/sac2c"
+            assertNull("a wrong absolute path is reported, not replaced", org.sacbase.jetbrains.ExecutableLocator.sac2c(fixture.project))
+        } finally {
+            SacSettings.getInstance().state.compilerPath = ""
+            tool.delete()
+        }
+    }
+
     private fun openAndWaitForServer(name: String, text: String) {
         fixture.addFileToProject(name, text)
         fixture.configureFromTempProjectFile(name)

@@ -28,7 +28,7 @@ class SacConfigurable : BoundSearchableConfigurable("SaC", "org.sacbase.sac.sett
                 textFieldWithBrowseButton(FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor().withTitle("Node.js Executable"))
                     .bindText({ settings.nodePath.orEmpty() }, { settings.nodePath = it })
                     .align(AlignX.FILL)
-                    .comment("Leave empty to use <code>node</code> from PATH. Node.js 18 or newer is required.")
+                    .comment("Leave empty to use <code>node</code> from PATH (relative paths: from the project root). Node.js 18 or newer is required.")
             }
         }
 
@@ -37,7 +37,7 @@ class SacConfigurable : BoundSearchableConfigurable("SaC", "org.sacbase.sac.sett
                 textFieldWithBrowseButton(FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor().withTitle("sac2c Executable"))
                     .bindText({ settings.compilerPath.orEmpty() }, { settings.compilerPath = it })
                     .align(AlignX.FILL)
-                    .comment("Leave empty to use <code>sac2c</code> from PATH.")
+                    .comment("Leave empty to use <code>sac2c</code> from PATH. A relative path is resolved against the project root, e.g. <code>cmake-build-debug/sac2c_d</code>.")
             }
             row("Execution backend:") {
                 comboBox(listOf("local", "wsl", "docker"))

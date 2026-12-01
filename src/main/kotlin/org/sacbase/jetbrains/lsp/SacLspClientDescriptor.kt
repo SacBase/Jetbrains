@@ -23,7 +23,7 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
     override fun isSupportedFile(file: VirtualFile): Boolean = SacPlugin.isSacFile(file)
 
     override fun createCommandLine(): GeneralCommandLine {
-        val node = ExecutableLocator.node() ?: throw ExecutionException("Node.js executable not found; configure it in Settings | Languages & Frameworks | SaC")
+        val node = ExecutableLocator.node(project) ?: throw ExecutionException("Node.js executable not found; configure it in Settings | Languages & Frameworks | SaC")
         val script = SacPlugin.languageServerScript
         if (!Files.isRegularFile(script)) {
             throw ExecutionException("Bundled SaC language server is missing: $script")
@@ -49,8 +49,8 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
     }
 
     override fun getWorkspaceConfiguration(item: ConfigurationItem): Any? = when (item.section) {
-        "sac" -> SacSettings.getInstance().toWorkspaceConfiguration()
-        null, "" -> mapOf("sac" to SacSettings.getInstance().toWorkspaceConfiguration())
+        "sac" -> SacSettings.getInstance().toWorkspaceConfiguration(project)
+        null, "" -> mapOf("sac" to SacSettings.getInstance().toWorkspaceConfiguration(project))
         else -> null
     }
 }

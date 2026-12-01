@@ -6,7 +6,9 @@ import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
+import com.intellij.openapi.project.Project
 import com.intellij.util.execution.ParametersListUtil
+import java.io.File
 
 /**
  * Application-level SaC settings. Mirrors the `sac.*` settings of the VS Code extension; the
@@ -66,7 +68,7 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
     /**
      * The `sac` configuration section in the shape the language server's `updateSettings()` expects.
      */
-    fun toWorkspaceConfiguration(): Map<String, Any?> {
+    fun toWorkspaceConfiguration(project: Project? = null): Map<String, Any?> {
         val s = state
         val excluded = s.workspaceScanExcludeDirectories.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         return mapOf(
@@ -87,7 +89,9 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
             "compiler" to mapOf(
                 // Bundled compiler channels are a VS Code packaging feature; JetBrains uses a system sac2c.
                 "channel" to "system",
-                "path" to s.compilerPath.orEmpty(),
+                // Resolved here so the server gets an absolute path for project-relative settings
+                // (empty, i.e. PATH, when a relative path does not exist in this project).
+                "path" to compilerPathFor(project),
                 "executionBackend" to s.executionBackend,
                 "wsl" to mapOf("distribution" to s.wslDistribution.orEmpty()),
                 "docker" to mapOf("image" to s.dockerImage.orEmpty(), "runArgs" to dockerArgs),
@@ -107,8 +111,30 @@ class SacSettings : SimplePersistentStateComponent<SacSettings.State>(State()) {
         )
     }
 
+    /** sac2c path for the language server: the resolved setting, or "" to use PATH. */
+    fun compilerPathFor(project: Project?): String {
+        val configured = state.compilerPath?.takeIf { it.isNotBlank() } ?: return ""
+        val resolved = resolvePath(configured, project)
+        val relative = !File(configured.trim()).isAbsolute && !configured.trim().startsWith("~")
+        return if (relative && !File(resolved).isFile) "" else resolved
+    }
+
     companion object {
         fun getInstance(): SacSettings = service()
+
+        /**
+         * Resolves a configured path: absolute paths and `~/…` as written, anything else relative
+         * to the root of [project] (e.g. `cmake-build-debug/sac2c_d` inside the sac2c checkout).
+         */
+        fun resolvePath(value: String, project: Project?): String {
+            val trimmed = value.trim()
+            val expanded = if (trimmed == "~" || trimmed.startsWith("~/")) System.getProperty("user.home") + trimmed.substring(1) else trimmed
+            if (File(expanded).isAbsolute) {
+                return expanded
+            }
+            val base = project?.basePath ?: return expanded
+            return File(base, expanded).normalize().path
+        }
 
         /** Splits a command-line style string, honouring quotes. */
         fun splitArgs(value: String?): List<String> =
