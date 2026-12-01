@@ -462,6 +462,22 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("int[n,n] cannot take a 2x3 matrix: $matrix", !matrix.contains("Square") && matrix.contains("Any rank."))
     }
 
+    fun testCodeLensesCountOverloadsAndUsages() {
+        fixture.addFileToProject("more.sac", "int foo(double x) { return 1; }\n\nint bar() { return foo(1.0) + foo(2.0); }\n")
+        openAndWaitForServer("lens.sac", "int foo(int x) { return x; }\n\nint foo(int[.] v) { return 0; }\n\nint main()\n{\n    return foo(1);\n}\n")
+        val (client, identifier) = lspIdentifier()
+        var titles = emptyList<String>()
+        waitUntil("code lenses") {
+            titles = client.sendRequestSync(15_000) { server ->
+                server.textDocumentService.codeLens(org.eclipse.lsp4j.CodeLensParams(identifier))
+            }.orEmpty().map { "${it.range.start.line}:${it.command.title}" }
+            titles.isNotEmpty()
+        }
+        println("Code lenses: $titles")
+        assertEquals(listOf("0:3 overloads in 2 files", "0:3 usages", "2:3 overloads in 2 files", "2:3 usages"), titles.filter { !it.startsWith("4:") })
+        assertTrue("main gets no usages lens: $titles", titles.none { it.startsWith("4:") && it.contains("usage") })
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

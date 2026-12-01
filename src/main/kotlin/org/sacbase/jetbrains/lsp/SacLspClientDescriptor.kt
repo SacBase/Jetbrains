@@ -5,13 +5,18 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
+import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.customization.LspCodeLensCustomizer
+import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
+import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.ConfigurationItem
 import org.sacbase.jetbrains.ExecutableLocator
 import org.sacbase.jetbrains.SacPlugin
 import org.sacbase.jetbrains.settings.SacSettings
+import java.awt.event.MouseEvent
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -45,6 +50,17 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
                 ideCanFormatThisFileItself: Boolean,
                 serverExplicitlyWantsToFormatThisFile: Boolean,
             ): Boolean = SacPlugin.isSacFile(file) && SacSettings.getInstance().state.formatEnabled
+        }
+
+        // "3 overloads in 2 files" / "5 usages" above functions: list the locations on click.
+        override val codeLensCustomizer: LspCodeLensCustomizer = object : LspCodeLensSupport() {
+            override fun codeLensClicked(client: LspClient, file: VirtualFile, command: Command, event: MouseEvent?) {
+                if (command.command == SacLocationsPopup.COMMAND) {
+                    SacLocationsPopup.show(project, command.arguments, event)
+                } else {
+                    super.codeLensClicked(client, file, command, event)
+                }
+            }
         }
     }
 

@@ -20,6 +20,8 @@ import type {
   DocumentRangeFormattingParams,
   DocumentSymbol,
   DocumentSymbolParams,
+  CodeLens,
+  CodeLensParams,
   FoldingRange,
   FoldingRangeParams,
   CompletionItem,
@@ -46,6 +48,7 @@ import { clearModuleCache, type IntelligenceContext, prewarm, provideCompletion,
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideFoldingRanges } from "./folding";
+import { provideCodeLenses } from "./lenses";
 import { type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
 import { provideFunctionHover } from "./overloads";
@@ -182,6 +185,7 @@ connection.onInitialize((params) => {
       referencesProvider: true,
       documentSymbolProvider: true,
       foldingRangeProvider: true,
+      codeLensProvider: { resolveProvider: false },
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
       completionProvider: { triggerCharacters: ["."], resolveProvider: false },
@@ -348,6 +352,25 @@ connection.onFoldingRanges((params: FoldingRangeParams): FoldingRange[] => {
     return provideFoldingRanges(document);
   } catch (error) {
     connection.console.error(`[folding] provider crashed: ${describeError(error)}`);
+    return [];
+  }
+});
+
+connection.onCodeLens((params: CodeLensParams): CodeLens[] => {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    return [];
+  }
+
+  try {
+    return provideCodeLenses({
+      document,
+      workspaceRoots,
+      openDocuments: documents.all(),
+      excludedDirNames: new Set(settings.workspaceScanExcludeDirectories),
+    });
+  } catch (error) {
+    connection.console.error(`[codeLens] provider crashed: ${describeError(error)}`);
     return [];
   }
 });
