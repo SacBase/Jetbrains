@@ -49,8 +49,10 @@ added after the **Extra sac2c arguments** setting; diagnostics do not use them.
 
 A SaC run configuration stores the `.sac` file (absolute or relative to the project root), extra
 sac2c flags, program arguments, working directory and environment. Run starts the compiled program;
-it compiles first only when there is no program yet, or every time with **Always rebuild before
-run** (off by default). Build (the hammer) recompiles without running. The program and its generated C stay in the output directory (default
+**Build before run** says when it compiles first: never, only when there is no program yet (the
+default), when the `.sac` file is newer than the program, or always. When Run starts a program older
+than its source, the console says so and a balloon offers **Build and run**. Build (the hammer)
+recompiles without running. The program and its generated C stay in the output directory (default
 `.sac-build/` next to the source file), so Rerun and the debugger can use them.
 
 Debug compiles with `-g` and starts the program under CLion's bundled LLDB. sac2c does not map the

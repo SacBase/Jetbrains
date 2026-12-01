@@ -747,7 +747,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         copy.readExternal(element)
         assertEquals("one 'two words'", copy.programArguments)
         assertEquals("-check tc", copy.sac2cFlags)
-        assertFalse("always rebuild is off by default", copy.alwaysRebuild)
+        assertEquals("builds only when there is no program by default", org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING, copy.buildBeforeRun)
 
         val output = com.intellij.execution.process.CapturingProcessHandler(
             org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration),
@@ -757,16 +757,29 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(output.stdout.contains("=== Running ./.sac-build/prog ==="))
         assertTrue("program kept for debugging", java.io.File(source.parent.path, ".sac-build/prog").canExecute())
 
-        // Run again after editing the source: the existing program runs, nothing is rebuilt...
-        java.io.File(source.path).writeText(text.replace("return 4;", "return 9;"))
-        val again = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
+        // Run again after editing the source: the existing program runs, with a note, nothing is rebuilt...
+        val edited = java.io.File(source.path)
+        edited.writeText(text.replace("return 4;", "return 9;"))
+        edited.setLastModified(System.currentTimeMillis() + 5_000)
+        fun run(mode: org.sacbase.jetbrains.run.BuildBeforeRun): com.intellij.execution.process.ProcessOutput {
+            configuration.buildBeforeRun = mode
+            return com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
+        }
+        val again = run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING)
         assertEquals("the old program ran: ${again.stdout}", 4, again.exitCode)
-        assertTrue(again.stdout, again.stdout.contains("exists, not rebuilding"))
-        // ...unless "Always rebuild before run" is on.
-        configuration.alwaysRebuild = true
-        val rebuilt = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
-        assertEquals("rebuilt: ${rebuilt.stdout}${rebuilt.stderr}", 9, rebuilt.exitCode)
-        configuration.alwaysRebuild = false
+        assertTrue(again.stdout, again.stdout.contains("was changed after") && again.stdout.contains("previous version"))
+        assertEquals("never builds", 4, run(org.sacbase.jetbrains.run.BuildBeforeRun.NEVER).exitCode)
+        // ...unless the mode says so.
+        val outdated = run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED)
+        assertEquals("rebuilt because the source is newer: ${outdated.stdout}${outdated.stderr}", 9, outdated.exitCode)
+        edited.setLastModified(System.currentTimeMillis() - 60_000)
+        val upToDate = run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED)
+        assertEquals(9, upToDate.exitCode)
+        assertFalse("not rebuilt when up to date: ${upToDate.stdout}", upToDate.stdout.contains("Loading SAC program") || upToDate.stderr.contains("Loading SAC program"))
+        edited.writeText(text.replace("return 4;", "return 11;"))
+        edited.setLastModified(System.currentTimeMillis() - 60_000)
+        assertEquals("always rebuilds", 11, run(org.sacbase.jetbrains.run.BuildBeforeRun.ALWAYS).exitCode)
+        configuration.buildBeforeRun = org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING
 
         // Debug goes through the native debugger (Native Debugging Support is bundled with CLion).
         val runner = com.intellij.execution.runners.ProgramRunner.getRunner(com.intellij.execution.executors.DefaultDebugExecutor.EXECUTOR_ID, configuration)

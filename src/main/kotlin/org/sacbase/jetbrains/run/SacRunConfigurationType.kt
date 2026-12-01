@@ -43,8 +43,8 @@ class SacRunConfigurationOptions : LocatableRunConfigurationOptions() {
     /** Also pass the file's own `// sac2c: …` flags (see SourceFlags). */
     var useSourceFlags by property(true)
 
-    /** Recompile before every Run; off: Run starts the existing program and builds only when there is none. */
-    var alwaysRebuild by property(false)
+    /** When Run compiles first: one of [BuildBeforeRun]'s ids. */
+    var buildBeforeRun by string(BuildBeforeRun.IF_MISSING.id)
 
     var programArguments by string("")
 
@@ -57,4 +57,19 @@ class SacRunConfigurationOptions : LocatableRunConfigurationOptions() {
 
     /** Where sac2c writes the program and its generated C; relative paths are under the source file's directory. */
     var outputDirectory by string(SacRunConfiguration.DEFAULT_OUTPUT_DIRECTORY)
+}
+
+/** When Run compiles the program before starting it. */
+enum class BuildBeforeRun(val id: String, val label: String) {
+    NEVER("never", "Never (use Build)"),
+    IF_MISSING("missing", "Only if there is no program yet"),
+    IF_OUTDATED("outdated", "If the .sac file is newer than the program"),
+    ALWAYS("always", "Always"),
+    ;
+
+    override fun toString(): String = label
+
+    companion object {
+        fun of(id: String?): BuildBeforeRun = entries.firstOrNull { it.id == id } ?: IF_MISSING
+    }
 }

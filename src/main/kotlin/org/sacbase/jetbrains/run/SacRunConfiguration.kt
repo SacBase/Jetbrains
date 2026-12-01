@@ -43,9 +43,9 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
     var useSourceFlags: Boolean
         get() = options.useSourceFlags
         set(value) { options.useSourceFlags = value }
-    var alwaysRebuild: Boolean
-        get() = options.alwaysRebuild
-        set(value) { options.alwaysRebuild = value }
+    var buildBeforeRun: BuildBeforeRun
+        get() = BuildBeforeRun.of(options.buildBeforeRun)
+        set(value) { options.buildBeforeRun = value.id }
     var programArguments: String
         get() = options.programArguments.orEmpty()
         set(value) { options.programArguments = value }
@@ -90,12 +90,44 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
         }
         return object : CommandLineState(environment) {
             override fun startProcess(): ProcessHandler {
+                notifyIfOutdated()
                 val handler = KillableColoredProcessHandler(SacRunCommands.compileAndRun(this@SacRunConfiguration))
                 ProcessTerminatedListener.attach(handler)
                 handler.addProcessListener(refreshOutputOnExit())
                 return handler
             }
         }
+    }
+
+    /**
+     * When Run is about to start a program older than its source (and the build mode will not
+     * rebuild it), a friendly balloon offers to build and run, or to rebuild outdated programs
+     * from now on. Nothing blocks: the old program runs meanwhile.
+     */
+    private fun notifyIfOutdated() {
+        val mode = buildBeforeRun
+        if (mode != BuildBeforeRun.NEVER && mode != BuildBeforeRun.IF_MISSING) return
+        val source = sourcePath() ?: return
+        val program = runCatching { SacRunCommands.programFile(this) }.getOrNull() ?: return
+        if (!program.exists() || source.lastModified() <= program.lastModified()) return
+
+        val configuration = this
+        val notification = com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("SaC").createNotification(
+            "${source.name} changed since its last build",
+            "Running the previous version of ${program.name}.",
+            com.intellij.notification.NotificationType.INFORMATION,
+        )
+        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Build and run") {
+            runCatching {
+                val handler = KillableColoredProcessHandler(SacRunCommands.compileAndRun(configuration, BuildBeforeRun.ALWAYS))
+                ProcessTerminatedListener.attach(handler)
+                com.intellij.execution.RunContentExecutor(project, handler).withTitle(configuration.name).withActivateToolWindow(true).run()
+            }
+        })
+        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Rebuild changed programs automatically") {
+            configuration.buildBeforeRun = BuildBeforeRun.IF_OUTDATED
+        })
+        notification.notify(project)
     }
 
     /** Shows the compiled program and generated C in the project view once the process ends. */
@@ -197,11 +229,11 @@ object SacRunCommands {
         )
 
     /**
-     * One shell script that runs the program, compiling it first when it does not exist yet (or
-     * always, with "Always rebuild before run"), so compiler errors and program output share the
-     * console. The exit code is the compiler's on failure, else the program's.
+     * One shell script that runs the program, compiling it first as [mode] says, so compiler
+     * errors and program output share the console. The exit code is the compiler's on failure,
+     * else the program's.
      */
-    fun compileAndRun(configuration: SacRunConfiguration): GeneralCommandLine {
+    fun compileAndRun(configuration: SacRunConfiguration, mode: BuildBeforeRun = configuration.buildBeforeRun): GeneralCommandLine {
         val source = source(configuration)
         val backend = backend()
         val local = backend == "local"
@@ -220,7 +252,14 @@ object SacRunCommands {
             val exe = programFile(configuration).absolutePath + ".exe"
             val compile = compileArgs.joinToString(" ", transform = quote)
             val run = (listOf(exe) + programArgs).joinToString(" ", transform = quote)
-            val script = if (configuration.alwaysRebuild || !java.io.File(exe).exists()) "$compile && $run" else run
+            val program = java.io.File(exe)
+            val build = when (mode) {
+                BuildBeforeRun.ALWAYS -> true
+                BuildBeforeRun.NEVER -> false
+                BuildBeforeRun.IF_MISSING -> !program.exists()
+                BuildBeforeRun.IF_OUTDATED -> !program.exists() || source.lastModified() > program.lastModified()
+            }
+            val script = if (build) "$compile && $run" else run
             return GeneralCommandLine("cmd.exe", "/c", script).withWorkDirectory(source.parentFile).withEnvironmentOf(configuration)
         }
 
@@ -234,9 +273,19 @@ object SacRunCommands {
             "if [ \$status -ne 0 ]; then printf '\\n=== Compilation failed (exit code %s) ===\\n' \$status; exit \$status; fi",
         ).joinToString("\n")
         val builtProgram = q(if (local) programFile(configuration).absolutePath else programPath)
+        val sourceName = q(source.name)
+        // A gentle note when the program that runs is older than the source it was built from.
+        val staleNote = "if [ $sourceName -nt $builtProgram ]; then printf 'Note: %s was changed after %s was built, so this runs the previous version. " +
+            "Press Build (the hammer) to update it, or set Build before run to \"If the .sac file is newer\" in the run configuration.\\n' $sourceName ${q(programPath)}; fi"
+        val missing = "printf 'There is no program yet at %s; press Build (the hammer) first, or choose another Build before run option.\\n' ${q(programPath)}; exit 1"
+        val prepare = when (mode) {
+            BuildBeforeRun.ALWAYS -> build
+            BuildBeforeRun.NEVER -> "if [ -x $builtProgram ]; then\n$staleNote\nelse $missing; fi"
+            BuildBeforeRun.IF_MISSING -> "if [ -x $builtProgram ]; then\n$staleNote\nelse\n$build\nfi"
+            BuildBeforeRun.IF_OUTDATED -> "if [ -x $builtProgram ] && ! [ $sourceName -nt $builtProgram ]; then :; else\n$build\nfi"
+        }
         val script = listOf(
-            if (configuration.alwaysRebuild) build
-            else "if [ -x $builtProgram ]; then printf '=== %s exists, not rebuilding (use Build to recompile) ===\\n' ${q(programPath)}; else\n$build\nfi",
+            prepare,
             "printf '\\n=== Running %s ===\\n\\n' ${q(programPath)}",
             "cd $workDir || exit 1",
             "exec " + (listOf(program) + programArgs).joinToString(" ") { q(it) },
