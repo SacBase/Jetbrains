@@ -561,6 +561,31 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("an unknown C::name goes to module C", listOf("C.sac:0"), targets("C::nothere"))
     }
 
+    fun testProvideAllPassesImportsOn() {
+        addModulesAAndB()
+        // P provides (rather than exports) everything it imports from B.
+        fixture.addFileToProject("mods/P.sac", "module P;\n\nimport B: all;\n\nprovide all;\n")
+        openAndWaitForServer("Provider.sac", "module Provider;\n\nimport A: all;\nuse B: { h };\n\nprovide all;\n")
+        var messages = emptyList<String>()
+        waitUntil("unused import hints") {
+            messages = fixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.INFORMATION).mapNotNull { it.description }.filter { it.contains("used") }
+            messages.isNotEmpty()
+        }
+        assertEquals("import + provide all passes A on; use does not pass B on", listOf("Unused use of B"), messages)
+
+        // Through P, calls reach B's f, not A's.
+        WriteCommandAction.runWriteCommandAction(fixture.project) {
+            fixture.editor.document.setText("use P: all;\n\nint main()\n{\n    return f(1);\n}\n")
+            com.intellij.psi.PsiDocumentManager.getInstance(fixture.project).commitDocument(fixture.editor.document)
+        }
+        var hover = ""
+        waitUntil("hover through P") {
+            hover = hoverText(positionOf("f(1)", 0))
+            hover.contains("From B.")
+        }
+        assertFalse(hover, hover.contains("From A."))
+    }
+
     fun testImportsOfAModuleThatExportsAllAreUsed() {
         addModulesAAndB()
         openAndWaitForServer("Reexport.sac", "module Reexport;\n\nimport A: all;\nuse B: { h };\n\nexport all;\n")
