@@ -11,11 +11,12 @@ reimplemented, the plugin bundles them at build time.
 | --- | --- |
 | Syntax highlighting, brackets, comments, snippets (`.sac`, `.sac-format`, `.sac-config`) | VS Code TextMate grammar via the bundled TextMate plugin |
 | sac2c diagnostics (on save, while typing, or off) | language server |
-| Hover documentation (doc comments, builtins from `docs/`) | language server, with a source-based fallback when sac2c cannot answer |
-| Go to definition | language server (`sac2c -symbols`), falls back to project / stdlib sources |
-| Find usages | language server |
+| Completion: locals, functions, structs, typedefs, globals, keywords; struct fields after `.`; a module's symbols inside `use M: { … }` / `import M: { … }`; module names after `use` | language server, `sac2c -libstat` for compiled modules |
+| Hover: doc comments, builtin docs, and the type of variables (written, or inferred from literals, constructors and return types) | language server |
+| Go to definition: functions (same file and same argument count first), variables, parameters, `objdef` globals, structs, typedefs, Stdlib sources | language server (`sac2c -symbols` when the compiler supports it) |
+| Find usages (locals stay within their function) | language server |
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
-| Structure view | language server, using the VS Code extension's outline extractor |
+| Structure view, including structs (with fields) and typedefs | language server |
 | Run / Compile SaC file (editor + project view context menu, Tools → SaC) | `sac2c` with the local, WSL or Docker backend |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
 
@@ -76,6 +77,12 @@ export JAVA_HOME="$HOME/Applications/CLion.app/Contents/jbr/Contents/Home"
 ./gradlew runIde -PplatformLocalPath="$HOME/Applications/CLion.app"
 ```
 
+Type-check the language server sources (esbuild bundles without checking types):
+
+```bash
+npm --prefix language-server run typecheck
+```
+
 `npm` and `node` must be on `PATH` for the build, since the language server is bundled with
 esbuild. To build against a VS Code extension checkout you are editing instead of the submodule,
 pass `-PsacVscodeDir=../vscode`.
@@ -97,7 +104,10 @@ Then rebuild and run the tests before committing the new submodule commit.
 ```
 vendor/vscode/          git submodule: the SaC VS Code extension (server, grammar, snippets, docs)
 language-server/        JetBrains entry point of the language server (TypeScript)
-  src/server.ts         upstream server.ts + formatting, documentSymbol, references, fallbacks
+  src/server.ts         upstream server.ts + formatting, documentSymbol, references, completion, fallbacks
+  src/sourceModel.ts    regex model of SaC sources (signatures, structs, typedefs, objdefs, use statements)
+  src/intelligence.ts   completion, variable types, sac2c -libstat
+  src/variables.ts      local variables: definitions, usages, scope
   src/vscodeShim.ts     tiny stand-in for the `vscode` module so shared VS Code code runs in the server
   build.mjs             esbuild bundle of src/ + vendor/vscode/src
 src/main/kotlin/        plugin: LSP client descriptor, TextMate bundle provider, settings, actions

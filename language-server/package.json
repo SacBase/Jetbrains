@@ -5,10 +5,13 @@
   "description": "Bundles the SaC language server from the VS Code extension sources for the JetBrains plugin.",
   "license": "MIT",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "typecheck": "node typecheck.mjs"
   },
   "devDependencies": {
+    "@types/node": "20.19.43",
     "esbuild": "0.25.12",
+    "typescript": "5.9.3",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12"
   }

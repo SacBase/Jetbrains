@@ -7,9 +7,11 @@
  *   - textDocument/documentSymbol (outline / structure view)
  *   - textDocument/references
  *   - hover / definition fallbacks when sac2c cannot answer (see fallbacks.ts)
+ *   - variable type hover and textDocument/completion (see intelligence.ts)
  *
  * TODO: once these capabilities move into the upstream server, this file can shrink to a re-export.
  */
+import { execFile } from "child_process";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type {
   Definition,
@@ -18,6 +20,8 @@ import type {
   DocumentRangeFormattingParams,
   DocumentSymbol,
   DocumentSymbolParams,
+  CompletionItem,
+  CompletionParams,
   Hover,
   HoverParams,
   Location,
@@ -31,9 +35,12 @@ import { createDiagnosticsWorkflow } from "$lsp-server/methods/textDocument/diag
 import { provideHover } from "$lsp-server/methods/textDocument/hover/hover";
 import { provideDefinition } from "$lsp-server/methods/textDocument/navigation/provider";
 import { getCompilerNavigationRuntime } from "$sac2c/invoke";
+import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
 import { uriToFsPath } from "$util/documentUtils";
 
 import { configureFallbacks, provideFallbackDefinition, provideFallbackHover } from "./fallbacks";
+import { clearModuleCache, type IntelligenceContext, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
+import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideDocumentSymbols } from "./outline";
 import { provideReferences } from "./references";
@@ -56,6 +63,49 @@ const diagnosticsWorkflow = createDiagnosticsWorkflow({
   getWorkspaceRoots: () => workspaceRoots,
   runSafely,
 });
+
+/**
+ * Whether each sac2c executable understands `-symbols` (compiler-backed hover / definition).
+ * Older compilers reject the flag; without this cache every hover and Cmd+click would spawn
+ * sac2c just to hear that again before falling back.
+ */
+const symbolsSupport = new Map<string, boolean>();
+
+function probeSymbolsSupport(executable: string): void {
+  if (symbolsSupport.has(executable)) {
+    return;
+  }
+  symbolsSupport.set(executable, true); // optimistic until the probe answers
+  execFile(executable, ["-symbols"], { timeout: 10_000 }, (_error, stdout, stderr) => {
+    const output = `${stdout}${stderr}`;
+    const unsupported = /invalid command line entry/i.test(output) && output.includes("-symbols");
+    symbolsSupport.set(executable, !unsupported);
+    if (unsupported) {
+      console.error(`[server] ${executable} does not support -symbols; using source-based hover and navigation`);
+    }
+  });
+}
+
+/** Navigation runtime with the compiler switched off when it is known not to support `-symbols`. */
+function navigationRuntime(): ReturnType<typeof getCompilerNavigationRuntime> {
+  const runtime = getCompilerNavigationRuntime(settings, workspaceRoot);
+  if (!runtime.executable) {
+    return runtime;
+  }
+  probeSymbolsSupport(runtime.executable);
+  return symbolsSupport.get(runtime.executable) === false ? { ...runtime, executable: null } : runtime;
+}
+
+function intelligenceContext(document: TextDocument): IntelligenceContext {
+  return {
+    document,
+    workspaceRoots,
+    openDocuments: documents.all(),
+    excludedDirNames: new Set(settings.workspaceScanExcludeDirectories),
+    compilerArgs: settings.compilerExtraArgs,
+    compiler: getCompilerNavigationRuntime(settings, workspaceRoot).executable,
+  };
+}
 
 function runSafely(work: Promise<void>, context: string): void {
   work.catch((error) => {
@@ -83,8 +133,16 @@ function createHoverDebugLogger(enabled: boolean, prefix: string): ((message: st
  * Applies a `{ sac: {...} }` configuration object to all settings consumers.
  */
 function applyConfiguration(configuration: unknown): void {
+  const previousCompiler = JSON.stringify([settings.compilerPath, settings.compilerExtraArgs, settings.executionBackend]);
   settings = updateSettings(configuration);
   formatSettings = readFormatSettings(configuration);
+
+  // Compiler-derived caches only depend on which sac2c runs and its library paths.
+  if (JSON.stringify([settings.compilerPath, settings.compilerExtraArgs, settings.executionBackend]) !== previousCompiler) {
+    symbolsSupport.clear();
+    clearModuleCache();
+    documents.all().forEach((document) => prewarm(intelligenceContext(document)));
+  }
 }
 
 async function pullConfiguration(): Promise<void> {
@@ -119,6 +177,7 @@ connection.onInitialize((params) => {
       documentSymbolProvider: true,
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
+      completionProvider: { triggerCharacters: ["."], resolveProvider: false },
     },
     serverInfo: { name: "sac-language-server" },
   };
@@ -136,10 +195,27 @@ connection.onHover(async (params: HoverParams): Promise<Hover | null> => {
       params.position,
       workspaceRoot,
       extensionInstallRoot,
-      getCompilerNavigationRuntime(settings, workspaceRoot),
+      navigationRuntime(),
       createHoverDebugLogger(settings.compilerTrace !== "off", "hover"),
     );
-    return compilerHover ?? (await provideFallbackHover(document, params.position));
+    if (compilerHover) {
+      return compilerHover;
+    }
+
+    // Local variables and parameters: show their type.
+    const symbol = getSymbolAtPosition(document, params.position);
+    if (symbol) {
+      const symbolEnd = document.offsetAt({ line: params.position.line, character: symbol.end });
+      if (!isCallSite(document.getText(), symbolEnd)) {
+        const range = { start: { line: params.position.line, character: symbol.start }, end: { line: params.position.line, character: symbol.end } };
+        const variableHover = provideVariableHover(intelligenceContext(document), params.position, symbol.name, range);
+        if (variableHover) {
+          return variableHover;
+        }
+      }
+    }
+
+    return await provideFallbackHover(document, params.position);
   } catch (error) {
     connection.console.error(`[hover] provider crashed: ${describeError(error)}`);
     return null;
@@ -161,7 +237,7 @@ connection.onDefinition(async (params: DefinitionParams): Promise<Definition | n
       workspaceRoots,
       openDocuments: documents.all(),
       excludedDirNames,
-      runtime: getCompilerNavigationRuntime(settings, workspaceRoot),
+      runtime: navigationRuntime(),
     });
     return (
       compilerDefinition ??
@@ -197,6 +273,20 @@ connection.onReferences((params: ReferenceParams): Location[] | null => {
   } catch (error) {
     connection.console.error(`[references] provider crashed: ${describeError(error)}`);
     return null;
+  }
+});
+
+connection.onCompletion(async (params: CompletionParams): Promise<CompletionItem[]> => {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    return [];
+  }
+
+  try {
+    return await provideCompletion(intelligenceContext(document), params.position);
+  } catch (error) {
+    connection.console.error(`[completion] provider crashed: ${describeError(error)}`);
+    return [];
   }
 });
 
@@ -247,6 +337,7 @@ connection.onInitialized(() => {
     (async () => {
       await pullConfiguration();
       console.error(`[server] Configuration loaded. Diagnostics mode: ${settings.diagnosticsMode}`);
+      navigationRuntime(); // probe -symbols support up front so the first hover is already fast
       if (settings.workspaceScanEnabled && settings.workspaceScanOnInitialize) {
         await diagnosticsWorkflow.validateAllWorkspaceSacFiles();
       }
@@ -277,6 +368,8 @@ connection.onDidChangeConfiguration((change) => {
 });
 
 documents.onDidOpen((event) => {
+  prewarm(intelligenceContext(event.document));
+
   if (settings.diagnosticsMode === "manual") {
     return;
   }

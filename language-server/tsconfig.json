@@ -1,0 +1,25 @@
+{
+  "//": "Type-check only (esbuild does the bundling): npx tsc -p . | grep '^src/'",
+  "compilerOptions": {
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "vscode": ["./src/vscodeShim.ts"],
+      "$sac2c/*": ["../vendor/vscode/src/sac2c/*"],
+      "$util/*": ["../vendor/vscode/src/util/*"],
+      "$extension/*": ["../vendor/vscode/src/extension/*"],
+      "$constants/*": ["../vendor/vscode/src/constants/*"],
+      "$lsp-server/*": ["../vendor/vscode/src/lsp-server/*"],
+      "$copilot/*": ["../vendor/vscode/src/copilot/*"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

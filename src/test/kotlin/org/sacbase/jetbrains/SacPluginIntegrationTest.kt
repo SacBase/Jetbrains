@@ -94,7 +94,8 @@ class SacPluginIntegrationTest : UsefulTestCase() {
     fun testGoToDefinitionAndStructureView() {
         openAndWaitForServer(
             "nav.sac",
-            "/**\n * Increment scalar.\n */\nint inc(int x)\n{\n    return _add_SxS_(x, 1);\n}\n\nint main()\n{\n    return inc(0);\n}\n",
+            "/**\n * Increment scalar.\n */\nint inc(int x)\n{\n    return _add_SxS_(x, 1);\n}\n\nint main()\n{\n    return inc(0);\n}\n" +
+                "\ntypedef double[2] complex;\n\nstruct Point {\n  int x;\n  int[2] y;\n};\n",
         )
 
         // Ask the running server through the IDE's LSP client (the same channel the editor uses).
@@ -123,15 +124,19 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("hover should show the doc comment: $hover", hover?.contents.toString().contains("Increment scalar."))
 
         var names = emptyList<String>()
+        var pointFields = emptyList<String>()
         waitUntil("structure view") {
             val builder = com.intellij.lang.LanguageStructureViewBuilder.getInstance().getStructureViewBuilder(fixture.file)
                 as? com.intellij.ide.structureView.TreeBasedStructureViewBuilder
             val model = builder?.createStructureViewModel(fixture.editor)
-            names = model?.root?.children?.mapNotNull { it.presentation.presentableText }.orEmpty()
+            val roots = model?.root?.children.orEmpty()
+            names = roots.mapNotNull { it.presentation.presentableText }
+            pointFields = roots.firstOrNull { it.presentation.presentableText == "Point" }
+                ?.children?.mapNotNull { it.presentation.presentableText }.orEmpty()
             model?.let { com.intellij.openapi.util.Disposer.dispose(it) }
-            names.containsAll(listOf("inc", "main"))
+            names.containsAll(listOf("inc", "main", "complex", "Point")) && pointFields == listOf("x", "y")
         }
-        println("Structure view: $names")
+        println("Structure view: $names, Point fields: $pointFields")
     }
 
     fun testRunActionCompilesRunsAndCleansUp() {
@@ -218,12 +223,98 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("total occurs 4 times in scale()", 4, references?.size)
     }
 
+    fun testCompletionAndVariableTypeHover() {
+        openAndWaitForServer(
+            "complete.sac",
+            """
+            |struct Point { int x; double[2] y; };
+            |
+            |struct Point origin()
+            |{
+            |    return Point{0, [0.0, 0.0]};
+            |}
+            |
+            |int main()
+            |{
+            |    p = origin();
+            |    n = [1, 2, 3];
+            |    return p.<caret>;
+            |}
+            |""".trimMargin().replace("<caret>", ""),
+        )
+        val document = fixture.editor.document
+        fixture.editor.caretModel.moveToOffset(document.text.indexOf("p.;") + 2)
+
+        var fields = emptyList<String>()
+        waitUntil("struct field completion") {
+            val lookups = fixture.completeBasic().orEmpty()
+            println("Lookup objects: " + lookups.take(5).map { "${it.lookupString}:${it.`object`.javaClass.name}:${it.javaClass.name}" })
+            fields = lookups.map { it.lookupString }
+            fields.containsAll(listOf("x", "y"))
+        }
+        println("Completion after p.: $fields")
+
+        val client = LspClientManager.getInstance(fixture.project).getClients(SacLspIntegrationProvider::class.java).single()
+        val identifier = org.eclipse.lsp4j.TextDocumentIdentifier(client.getDocumentIdentifier(fixture.file.virtualFile).uri)
+        fun hoverAt(token: String): String {
+            val offset = document.text.indexOf(token)
+            val line = document.getLineNumber(offset)
+            val hover = client.sendRequestSync(15_000) { server ->
+                server.textDocumentService.hover(
+                    org.eclipse.lsp4j.HoverParams(identifier, org.eclipse.lsp4j.Position(line, offset - document.getLineStartOffset(line))),
+                )
+            }
+            return hover?.contents?.right?.value.orEmpty()
+        }
+        val pHover = hoverAt("p = origin")
+        val nHover = hoverAt("n = [1")
+        println("Hover p: $pHover\nHover n: $nHover")
+        assertTrue(pHover, pHover.contains("struct Point p"))
+        assertTrue(nHover, nHover.contains("int[3] n"))
+    }
+
+    fun testDeclarationsWithMatchingArgumentCountComeFirst() {
+        openAndWaitForServer(
+            "overloads.sac",
+            "int f(int a, int b)\n{\n    return a;\n}\n\nint f(int a)\n{\n    return a;\n}\n\nint main()\n{\n    return f(1) + f(1, 2);\n}\n",
+        )
+        val client = LspClientManager.getInstance(fixture.project).getClients(SacLspIntegrationProvider::class.java).single()
+        val identifier = org.eclipse.lsp4j.TextDocumentIdentifier(client.getDocumentIdentifier(fixture.file.virtualFile).uri)
+        val document = fixture.editor.document
+
+        fun targets(call: String): List<String> {
+            val offset = document.text.indexOf(call) + 1
+            val line = document.getLineNumber(offset)
+            val result = client.sendRequestSync(15_000) { server ->
+                server.textDocumentService.definition(
+                    org.eclipse.lsp4j.DefinitionParams(identifier, org.eclipse.lsp4j.Position(line, offset - document.getLineStartOffset(line) - 1)),
+                )
+            }
+            return result?.left.orEmpty().map { "${it.uri.substringAfterLast('/')}:${it.range.start.line}" }
+        }
+
+        // (Other files are not covered here: the headless project's workspace root is not its temp dir.)
+        assertEquals(listOf("overloads.sac:5", "overloads.sac:0"), targets("f(1)"))
+        assertEquals("overloads.sac:0", targets("f(1, 2)").first())
+    }
+
     private fun openAndWaitForServer(name: String, text: String) {
         fixture.addFileToProject(name, text)
         fixture.configureFromTempProjectFile(name)
         waitUntil("language server to start") {
             LspClientManager.getInstance(fixture.project).getClients(SacLspIntegrationProvider::class.java)
                 .any { it.state.toString() == "Running" }
+        }
+        // The didOpen for the file can arrive after the server reports Running; wait until the
+        // server knows the document (it then returns symbols for it).
+        val client = LspClientManager.getInstance(fixture.project).getClients(SacLspIntegrationProvider::class.java).single()
+        val identifier = org.eclipse.lsp4j.TextDocumentIdentifier(client.getDocumentIdentifier(fixture.file.virtualFile).uri)
+        if (Regex("""\w+\s*\([^)]*\)\s*\{""").containsMatchIn(text)) {
+            waitUntil("server to open $name") {
+                client.sendRequestSync(15_000) { server ->
+                    server.textDocumentService.documentSymbol(org.eclipse.lsp4j.DocumentSymbolParams(identifier))
+                }.orEmpty().isNotEmpty()
+            }
         }
     }
 
