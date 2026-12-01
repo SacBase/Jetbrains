@@ -26,7 +26,7 @@ reimplemented, the plugin bundles them at build time.
 | Spell checking in comments; TODO / FIXME highlighted in comments and listed in the TODO tool window | TextMate plugin (spelling), plugin (comment detection for TODOs) |
 | Code folding: function and other brace blocks, whole with-loops (`{ … } : genarray(…)`), block and doc comments, runs of `//` comments, `// region` … `// endregion` | language server |
 | SaC run configurations (Run → Edit Configurations → + → SaC): source file, sac2c flags, program arguments, working directory, environment; Run, and Debug with LLDB | `sac2c`; Debug needs Native Debugging Support (bundled with CLion) and the local backend |
-| Run button next to `main` (runs or debugs the file's run configuration, creating a temporary one); Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
+| Run and Build (hammer) buttons next to `main` (Run runs or debugs the file's run configuration, creating a temporary one; Build only compiles); a hammer next to Run in the toolbar builds the selected SaC run configuration; Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
 
 ### sac2c flags per file

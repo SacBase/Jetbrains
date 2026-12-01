@@ -55,6 +55,11 @@
     </applicationListeners>
 
     <actions>
+        <!-- Hammer next to Run / Debug in the toolbar for SaC run configurations. -->
+        <action id="org.sacbase.sac.BuildSelected" class="org.sacbase.jetbrains.run.BuildSelectedSacConfigurationAction">
+            <add-to-group group-id="RunToolbarMainActionGroup" anchor="first"/>
+            <add-to-group group-id="RunMenu" anchor="first"/>
+        </action>
         <action id="org.sacbase.sac.NewFile" class="org.sacbase.jetbrains.actions.NewSacFileAction">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>

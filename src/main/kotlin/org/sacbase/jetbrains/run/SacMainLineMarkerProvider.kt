@@ -18,13 +18,12 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import org.sacbase.jetbrains.SacPlugin
-import org.sacbase.jetbrains.actions.SacFileAction
 import org.sacbase.jetbrains.compiler.SourceFlags
 
 /**
- * Run button in the gutter next to `main` in .sac files: click runs the file's SaC run
+ * Run and Build buttons in the gutter next to `main` in .sac files: Run runs the file's SaC run
  * configuration (creating a temporary one if there is none), right-click also offers Debug and
- * Compile. All use the file's `// sac2c: …` flags (see [SourceFlags]).
+ * Build; the hammer builds without running. All use the file's `// sac2c: …` flags (see [SourceFlags]).
  *
  * .sac files are TextMate files whose PSI is a single leaf holding the whole text, so the marker
  * is attached to that leaf with the text range of the `main` name.
@@ -50,7 +49,26 @@ class SacMainLineMarkerProvider : LineMarkerProvider {
         return MainLineMarkerInfo(element, range, file)
     }
 
-    private class MainLineMarkerInfo(element: PsiElement, range: TextRange, private val file: VirtualFile) :
+    /** A second marker on the same line: the hammer, which builds without running. */
+    override fun collectSlowLineMarkers(elements: MutableList<out PsiElement>, result: MutableCollection<in LineMarkerInfo<*>>) {
+        for (element in elements) {
+            val run = getLineMarkerInfo(element) as? MainLineMarkerInfo ?: continue
+            result.add(BuildLineMarkerInfo(element, TextRange(run.startOffset, run.endOffset), run.file))
+        }
+    }
+
+    private class BuildLineMarkerInfo(element: PsiElement, range: TextRange, private val file: VirtualFile) :
+        LineMarkerInfo<PsiElement>(
+            element,
+            range,
+            AllIcons.Actions.Compile,
+            { "Build ${file.name}" },
+            { _, elt -> elt.project.let { SacBuild.build(it, SacRunConfigurationProducer.settingsFor(it, file).configuration as SacRunConfiguration) } },
+            GutterIconRenderer.Alignment.LEFT,
+            { "Build ${file.name}" },
+        )
+
+    private class MainLineMarkerInfo(element: PsiElement, range: TextRange, val file: VirtualFile) :
         LineMarkerInfo<PsiElement>(
             element,
             range,
@@ -66,7 +84,12 @@ class SacMainLineMarkerProvider : LineMarkerProvider {
             override fun getPopupMenuActions(): ActionGroup = DefaultActionGroup(
                 ConfigurationAction(DefaultRunExecutor.getRunExecutorInstance()),
                 ConfigurationAction(DefaultDebugExecutor.getDebugExecutorInstance()),
-                FileAction("Compile ${file.name}", COMPILE_ACTION_ID),
+                object : DumbAwareAction("Build ${file.name}", "Compile without running", AllIcons.Actions.Compile) {
+                    override fun actionPerformed(e: AnActionEvent) {
+                        val project = e.project ?: return
+                        SacBuild.build(project, SacRunConfigurationProducer.settingsFor(project, file).configuration as SacRunConfiguration)
+                    }
+                },
             )
             override fun isNavigateAction(): Boolean = true
         }
@@ -81,16 +104,6 @@ class SacMainLineMarkerProvider : LineMarkerProvider {
             }
         }
 
-        /** Runs the Compile action for this marker's file, independent of the editor selection. */
-        private inner class FileAction(text: String, private val actionId: String) :
-            DumbAwareAction(text, null, ActionManager.getInstance().getAction(actionId)?.templatePresentation?.icon) {
-            override fun actionPerformed(e: AnActionEvent) {
-                val project = e.project ?: return
-                val action = ActionManager.getInstance().getAction(actionId) as? SacFileAction ?: return
-                FileDocumentManager.getInstance().saveAllDocuments()
-                action.launch(project, file)
-            }
-        }
     }
 
     companion object {

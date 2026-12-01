@@ -232,6 +232,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         val gutters = fixture.findAllGutters()
         println("Gutters: ${gutters.map { it.tooltipText }}")
         assertEquals("exactly one run marker, on main", 1, gutters.count { it.tooltipText == "Run gutter.sac" })
+        assertEquals("and a build marker next to it", 1, gutters.count { it.tooltipText == "Build gutter.sac" })
 
         assertEquals(listOf("-check", "tc", "-noprelude"), org.sacbase.jetbrains.compiler.SourceFlags.parse(text))
         val commandLine = org.sacbase.jetbrains.compiler.Sac2cCommands.compile(java.io.File(file.path)).parametersList.list
@@ -788,6 +789,23 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("runs under the native debugger: $debugProcess", debugProcess is com.jetbrains.cidr.execution.debugger.CidrLocalDebugProcess)
         assertEquals(5, exitCode)
         assertTrue("built with -g", java.io.File(source.parent.path, ".sac-build/dbg").canExecute())
+    }
+
+    fun testBuildCompilesWithoutRunning() {
+        val source = fixture.addFileToProject("build/me.sac", "// -noprelude\nint main()\n{\n    return 7;\n}\n").virtualFile
+        val settings = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)
+        val configuration = settings.configuration as org.sacbase.jetbrains.run.SacRunConfiguration
+        val output = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacBuild.commandLine(configuration)).runProcess(180_000)
+        println("Build output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
+        assertEquals("sac2c succeeds; the program (exit code 7) is not run", 0, output.exitCode)
+        assertTrue(java.io.File(source.parent.path, ".sac-build/me").canExecute())
+
+        com.intellij.execution.RunManager.getInstance(fixture.project).selectedConfiguration = settings
+        val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("org.sacbase.sac.BuildSelected")
+        val event = com.intellij.testFramework.TestActionEvent.createTestEvent(action, com.intellij.openapi.actionSystem.impl.SimpleDataContext.getProjectContext(fixture.project))
+        action.update(event)
+        assertTrue("toolbar hammer shown for a SaC configuration", event.presentation.isEnabledAndVisible)
+        assertEquals("Build 'me'", event.presentation.text)
     }
 
     fun testRunConfigurationReportsCompileErrors() {
