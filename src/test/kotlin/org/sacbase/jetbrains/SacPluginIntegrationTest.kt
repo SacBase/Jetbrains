@@ -747,6 +747,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         copy.readExternal(element)
         assertEquals("one 'two words'", copy.programArguments)
         assertEquals("-check tc", copy.sac2cFlags)
+        assertFalse("always rebuild is off by default", copy.alwaysRebuild)
 
         val output = com.intellij.execution.process.CapturingProcessHandler(
             org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration),
@@ -755,6 +756,17 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("program exit code should pass through", 4, output.exitCode)
         assertTrue(output.stdout.contains("=== Running ./.sac-build/prog ==="))
         assertTrue("program kept for debugging", java.io.File(source.parent.path, ".sac-build/prog").canExecute())
+
+        // Run again after editing the source: the existing program runs, nothing is rebuilt...
+        java.io.File(source.path).writeText(text.replace("return 4;", "return 9;"))
+        val again = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
+        assertEquals("the old program ran: ${again.stdout}", 4, again.exitCode)
+        assertTrue(again.stdout, again.stdout.contains("exists, not rebuilding"))
+        // ...unless "Always rebuild before run" is on.
+        configuration.alwaysRebuild = true
+        val rebuilt = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
+        assertEquals("rebuilt: ${rebuilt.stdout}${rebuilt.stderr}", 9, rebuilt.exitCode)
+        configuration.alwaysRebuild = false
 
         // Debug goes through the native debugger (Native Debugging Support is bundled with CLion).
         val runner = com.intellij.execution.runners.ProgramRunner.getRunner(com.intellij.execution.executors.DefaultDebugExecutor.EXECUTOR_ID, configuration)

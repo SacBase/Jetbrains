@@ -22,6 +22,7 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
     }
     private val sac2cFlags = RawCommandLineEditor()
     private val useSourceFlags = JBCheckBox("Also use the file's // sac2c: flags")
+    private val alwaysRebuild = JBCheckBox("Always rebuild before run")
     private val programArguments = RawCommandLineEditor()
     private val workingDirectory = TextFieldWithBrowseButton().apply {
         addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Working Directory"))
@@ -35,6 +36,7 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
         sourceFile.text = configuration.sourceFile
         sac2cFlags.text = configuration.sac2cFlags
         useSourceFlags.isSelected = configuration.useSourceFlags
+        alwaysRebuild.isSelected = configuration.alwaysRebuild
         programArguments.text = configuration.programArguments
         workingDirectory.text = configuration.workingDirectory
         environment.envs = configuration.envs
@@ -46,6 +48,7 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
         configuration.sourceFile = sourceFile.text.trim()
         configuration.sac2cFlags = sac2cFlags.text.trim()
         configuration.useSourceFlags = useSourceFlags.isSelected
+        configuration.alwaysRebuild = alwaysRebuild.isSelected
         configuration.programArguments = programArguments.text.trim()
         configuration.workingDirectory = workingDirectory.text.trim()
         configuration.envs = environment.envs
@@ -60,6 +63,9 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
                 .comment("Added after the flags in Settings | Languages & Frameworks | SaC. Debug adds -g.")
         }
         row("") { cell(useSourceFlags) }
+        row("") {
+            cell(alwaysRebuild).comment("Off: Run starts the existing program and only builds it when there is none yet; use Build to recompile.")
+        }
         row("Program arguments:") { cell(programArguments).align(AlignX.FILL) }
         row("Working directory:") { cell(workingDirectory).align(AlignX.FILL).comment("Empty: the SaC file's directory") }
         row(environment.label) { cell(environment.component).align(AlignX.FILL) }

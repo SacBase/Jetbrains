@@ -43,6 +43,9 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
     var useSourceFlags: Boolean
         get() = options.useSourceFlags
         set(value) { options.useSourceFlags = value }
+    var alwaysRebuild: Boolean
+        get() = options.alwaysRebuild
+        set(value) { options.alwaysRebuild = value }
     var programArguments: String
         get() = options.programArguments.orEmpty()
         set(value) { options.programArguments = value }
@@ -194,8 +197,9 @@ object SacRunCommands {
         )
 
     /**
-     * One shell script that compiles, then runs the program, so compiler errors and program output
-     * share the console. The exit code is the compiler's on failure, else the program's.
+     * One shell script that runs the program, compiling it first when it does not exist yet (or
+     * always, with "Always rebuild before run"), so compiler errors and program output share the
+     * console. The exit code is the compiler's on failure, else the program's.
      */
     fun compileAndRun(configuration: SacRunConfiguration): GeneralCommandLine {
         val source = source(configuration)
@@ -214,17 +218,25 @@ object SacRunCommands {
             outputDirectory(configuration).mkdirs()
             val quote = { arg: String -> "\"$arg\"" }
             val exe = programFile(configuration).absolutePath + ".exe"
-            val script = compileArgs.joinToString(" ", transform = quote) + " && " + (listOf(exe) + programArgs).joinToString(" ", transform = quote)
+            val compile = compileArgs.joinToString(" ", transform = quote)
+            val run = (listOf(exe) + programArgs).joinToString(" ", transform = quote)
+            val script = if (configuration.alwaysRebuild || !java.io.File(exe).exists()) "$compile && $run" else run
             return GeneralCommandLine("cmd.exe", "/c", script).withWorkDirectory(source.parentFile).withEnvironmentOf(configuration)
         }
 
         val workDir = if (local) q(workingDirectory(configuration).absolutePath) else "."
         val program = if (local) programFile(configuration).absolutePath else programPath
-        val script = listOf(
+        // Without "Always rebuild", an existing program runs as it is (Build recompiles it).
+        val build = listOf(
             "mkdir -p ${q(outputDir)}",
             compileArgs.joinToString(" ") { q(it) },
             "status=\$?",
             "if [ \$status -ne 0 ]; then printf '\\n=== Compilation failed (exit code %s) ===\\n' \$status; exit \$status; fi",
+        ).joinToString("\n")
+        val builtProgram = q(if (local) programFile(configuration).absolutePath else programPath)
+        val script = listOf(
+            if (configuration.alwaysRebuild) build
+            else "if [ -x $builtProgram ]; then printf '=== %s exists, not rebuilding (use Build to recompile) ===\\n' ${q(programPath)}; else\n$build\nfi",
             "printf '\\n=== Running %s ===\\n\\n' ${q(programPath)}",
             "cd $workDir || exit 1",
             "exec " + (listOf(program) + programArgs).joinToString(" ") { q(it) },

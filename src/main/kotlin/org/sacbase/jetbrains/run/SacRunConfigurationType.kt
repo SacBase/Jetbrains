@@ -43,6 +43,9 @@ class SacRunConfigurationOptions : LocatableRunConfigurationOptions() {
     /** Also pass the file's own `// sac2c: …` flags (see SourceFlags). */
     var useSourceFlags by property(true)
 
+    /** Recompile before every Run; off: Run starts the existing program and builds only when there is none. */
+    var alwaysRebuild by property(false)
+
     var programArguments by string("")
 
     /** Where the program runs; empty means the source file's directory. */
