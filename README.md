@@ -16,6 +16,8 @@ reimplemented, the plugin bundles them at build time.
 | Hover: doc comments, builtin docs, and the type of variables (written, or inferred from literals, constructors and return types) | language server |
 | Go to definition: functions (same file and same argument count first), variables, parameters, `objdef` globals, structs, typedefs, Stdlib sources | language server (`sac2c -symbols` when the compiler supports it) |
 | Find usages (locals stay within their function) | language server |
+| Module names after `use` / `import` and in `Module::f`: go to declaration (a list when several files declare the module) and hover with each module's header comment | language server (workspace and Stdlib sources, `.sac` and `.xsac`) |
+
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
 | Spell checking in comments; TODO / FIXME highlighted in comments and listed in the TODO tool window | TextMate plugin (spelling), plugin (comment detection for TODOs) |

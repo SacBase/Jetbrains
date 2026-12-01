@@ -400,6 +400,48 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("TODO is highlighted in the editor", infos.any { it.type.attributesKey == com.intellij.openapi.editor.colors.CodeInsightColors.TODO_DEFAULT_ATTRIBUTES })
     }
 
+    private fun lspIdentifier(): Pair<com.intellij.platform.lsp.api.LspClient, org.eclipse.lsp4j.TextDocumentIdentifier> {
+        val client = LspClientManager.getInstance(fixture.project).getClients(SacLspIntegrationProvider::class.java).single()
+        return client to org.eclipse.lsp4j.TextDocumentIdentifier(client.getDocumentIdentifier(fixture.file.virtualFile).uri)
+    }
+
+    private fun positionOf(token: String, delta: Int = 1): org.eclipse.lsp4j.Position {
+        val document = fixture.editor.document
+        val offset = document.text.indexOf(token) + delta
+        val line = document.getLineNumber(offset)
+        return org.eclipse.lsp4j.Position(line, offset - document.getLineStartOffset(line))
+    }
+
+    private fun hoverText(position: org.eclipse.lsp4j.Position): String {
+        val (client, identifier) = lspIdentifier()
+        val hover = client.sendRequestSync(15_000) { server -> server.textDocumentService.hover(org.eclipse.lsp4j.HoverParams(identifier, position)) }
+        return hover?.contents?.right?.value.orEmpty()
+    }
+
+    fun testModuleNamesNavigateAndHover() {
+        fixture.addFileToProject("geo/flat/Geo.sac", "/*\n * Flat geometry.\n */\nmodule Geo;\n\nexport all;\n")
+        fixture.addFileToProject("geo/round/Geo.sac", "#pragma safe\n\nmodule Geo;\n\nuse Array: all;\n\n/** Round geometry. */\n\nint area(int r)\n{\n    return r;\n}\n")
+        openAndWaitForServer("usegeo.sac", "use Geo: all;\n\nint main()\n{\n    return Geo::area(1);\n}\n")
+        val (client, identifier) = lspIdentifier()
+
+        val targets = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(identifier, positionOf("Geo:")))
+        }?.left.orEmpty().map { it.uri.substringAfter("/geo/") + ":" + it.range.start.line }
+        println("Module targets: $targets")
+        assertEquals(setOf("flat/Geo.sac:3", "round/Geo.sac:2"), targets.toSet())
+
+        val hover = hoverText(positionOf("Geo:"))
+        println("Module hover: $hover")
+        assertTrue(hover, hover.contains("2 modules named `Geo`"))
+        assertTrue(hover, hover.contains("Flat geometry."))
+        assertTrue("the header comment is the one before the first definition: $hover", hover.contains("Round geometry."))
+
+        val qualified = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(identifier, positionOf("Geo::area")))
+        }?.left.orEmpty()
+        assertEquals("Geo:: also navigates to the module", 2, qualified.size)
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

@@ -27,6 +27,7 @@ import type {
   Hover,
   HoverParams,
   Location,
+  Position,
   ReferenceParams,
   TextEdit,
 } from "vscode-languageserver/node";
@@ -45,6 +46,7 @@ import { clearModuleCache, type IntelligenceContext, prewarm, provideCompletion,
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideFoldingRanges } from "./folding";
+import { type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
 import { provideReferences } from "./references";
 
@@ -187,6 +189,17 @@ connection.onInitialize((params) => {
   };
 });
 
+function moduleQuery(document: TextDocument, position: Position): ModuleQuery {
+  return {
+    document,
+    position,
+    workspaceRoots,
+    openDocuments: documents.all(),
+    excludedDirNames: new Set(settings.workspaceScanExcludeDirectories),
+    compilerArgs: settings.compilerExtraArgs,
+  };
+}
+
 connection.onHover(async (params: HoverParams): Promise<Hover | null> => {
   const document = documents.get(params.textDocument.uri);
   if (!document) {
@@ -194,6 +207,11 @@ connection.onHover(async (params: HoverParams): Promise<Hover | null> => {
   }
 
   try {
+    const moduleHover = provideModuleHover(moduleQuery(document, params.position));
+    if (moduleHover) {
+      return moduleHover;
+    }
+
     const compilerHover = await provideHover(
       document,
       params.position,
@@ -234,6 +252,11 @@ connection.onDefinition(async (params: DefinitionParams): Promise<Definition | n
 
   const excludedDirNames = new Set(settings.workspaceScanExcludeDirectories);
   try {
+    const moduleDefinition = provideModuleDefinition(moduleQuery(document, params.position));
+    if (moduleDefinition) {
+      return moduleDefinition;
+    }
+
     const compilerDefinition = await provideDefinition({
       document,
       position: params.position,
