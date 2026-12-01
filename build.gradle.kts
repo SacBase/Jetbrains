@@ -43,6 +43,7 @@ dependencies {
             )
         }
         bundledPlugin("org.jetbrains.plugins.textmate")
+        bundledPlugin("com.intellij.nativeDebug")
         pluginVerifier()
         testFramework(TestFrameworkType.Platform)
     }

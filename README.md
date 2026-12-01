@@ -19,7 +19,8 @@ reimplemented, the plugin bundles them at build time.
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
 | Code folding: function and other brace blocks, whole with-loops (`{ … } : genarray(…)`), block and doc comments, runs of `//` comments, `// region` … `// endregion` | language server |
-| Run button next to `main` (compiles, then runs the program); Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
+| SaC run configurations (Run → Edit Configurations → + → SaC): source file, sac2c flags, program arguments, working directory, environment; Run, and Debug with LLDB | `sac2c`; Debug needs Native Debugging Support (bundled with CLion) and the local backend |
+| Run button next to `main` (runs or debugs the file's run configuration, creating a temporary one); Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
 
 ### sac2c flags per file
@@ -36,6 +37,18 @@ int main()
 
 Lines of the sac2c test suite (`// SAC_TEST|SAC2C_FLAGS += …`) are picked up too. These flags are
 added after the **Extra sac2c arguments** setting; diagnostics do not use them.
+
+### Run configurations
+
+A SaC run configuration stores the `.sac` file (absolute or relative to the project root), extra
+sac2c flags, program arguments, working directory and environment. Run compiles and then runs the
+program in one console. The program and its generated C stay in the output directory (default
+`.sac-build/` next to the source file), so Rerun and the debugger can use them.
+
+Debug compiles with `-g` and starts the program under CLion's bundled LLDB. sac2c does not map the
+generated C back to `.sac` lines, so breakpoints on `.sac` lines do not stop; you step through the
+generated C (`.sac-build/<name>.c`, where you can also set breakpoints), see the stack and inspect
+variables, and a crash stops in the debugger.
 
 Settings live in **Settings → Languages & Frameworks → SaC** (node/sac2c paths, backend, extra
 arguments, diagnostics mode, formatter options).

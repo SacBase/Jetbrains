@@ -390,6 +390,96 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("The brace in the string must not open a fold", 4, folds.size)
     }
 
+    fun testRunConfigurationCompilesAndRunsWithArguments() {
+        val text = "// sac2c: -noprelude\nint main()\n{\n    return 4;\n}\n"
+        val source = fixture.addFileToProject("app/prog.sac", text).virtualFile
+        fixture.configureFromTempProjectFile("app/prog.sac")
+
+        // From context, as right-click | Run or the gutter button does.
+        val context = com.intellij.execution.actions.ConfigurationContext.getFromContext(
+            com.intellij.ide.DataManager.getInstance().getDataContext(fixture.editor.component),
+            com.intellij.openapi.actionSystem.ActionPlaces.UNKNOWN,
+        )
+        val fromContext = context.configuration?.configuration as? org.sacbase.jetbrains.run.SacRunConfiguration
+        assertNotNull("a SaC run configuration is offered for a file with main", fromContext)
+        assertEquals(source.path, fromContext!!.sourcePath()?.path)
+        assertEquals("prog", fromContext.name)
+
+        val settings = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)
+        val configuration = settings.configuration as org.sacbase.jetbrains.run.SacRunConfiguration
+        configuration.checkConfiguration()
+        configuration.sac2cFlags = "-check tc"
+        configuration.programArguments = "one 'two words'"
+        assertEquals(
+            listOf("-noprelude", "-check", "tc", "-o", ".sac-build/prog", "prog.sac"),
+            org.sacbase.jetbrains.run.SacRunCommands.sac2cArgs(configuration, debug = false, local = true),
+        )
+        assertTrue(org.sacbase.jetbrains.run.SacRunCommands.sac2cArgs(configuration, debug = true, local = true).contains("-g"))
+        assertSame("the same configuration is found again", settings, org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source))
+
+        // Settings survive a save / load round trip.
+        val element = org.jdom.Element("configuration")
+        configuration.writeExternal(element)
+        val copy = org.sacbase.jetbrains.run.SacRunConfigurationType.getInstance()
+            .createTemplateConfiguration(fixture.project) as org.sacbase.jetbrains.run.SacRunConfiguration
+        copy.readExternal(element)
+        assertEquals("one 'two words'", copy.programArguments)
+        assertEquals("-check tc", copy.sac2cFlags)
+
+        val output = com.intellij.execution.process.CapturingProcessHandler(
+            org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration),
+        ).runProcess(180_000)
+        println("Run configuration output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
+        assertEquals("program exit code should pass through", 4, output.exitCode)
+        assertTrue(output.stdout.contains("=== Running ./.sac-build/prog ==="))
+        assertTrue("program kept for debugging", java.io.File(source.parent.path, ".sac-build/prog").canExecute())
+
+        // Debug goes through the native debugger (Native Debugging Support is bundled with CLion).
+        val runner = com.intellij.execution.runners.ProgramRunner.getRunner(com.intellij.execution.executors.DefaultDebugExecutor.EXECUTOR_ID, configuration)
+        assertTrue("debug runner: $runner", runner is org.sacbase.jetbrains.run.debug.SacDebugRunner)
+        val environment = com.intellij.execution.runners.ExecutionEnvironmentBuilder
+            .create(com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance(), settings).build()
+        assertTrue(configuration.getState(environment.executor, environment) is com.jetbrains.cidr.execution.CidrCommandLineState)
+    }
+
+    fun testDebugRunsProgramUnderLldb() {
+        val source = fixture.addFileToProject("dbg.sac", "int main()\n{\n    return 5;\n}\n").virtualFile
+        val settings = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)
+        (settings.configuration as org.sacbase.jetbrains.run.SacRunConfiguration).sac2cFlags = "-noprelude"
+
+        var exitCode: Int? = null
+        var debugProcess: com.intellij.xdebugger.XDebugProcess? = null
+        fixture.project.messageBus.connect(testRootDisposable).subscribe(
+            com.intellij.execution.ExecutionManager.EXECUTION_TOPIC,
+            object : com.intellij.execution.ExecutionListener {
+                override fun processTerminated(executorId: String, env: com.intellij.execution.runners.ExecutionEnvironment, handler: com.intellij.execution.process.ProcessHandler, code: Int) {
+                    exitCode = code
+                }
+
+                override fun processStarted(executorId: String, env: com.intellij.execution.runners.ExecutionEnvironment, handler: com.intellij.execution.process.ProcessHandler) {
+                    debugProcess = com.intellij.xdebugger.XDebuggerManager.getInstance(fixture.project).debugSessions.firstOrNull()?.debugProcess
+                }
+            },
+        )
+        com.intellij.execution.ProgramRunnerUtil.executeConfiguration(settings, com.intellij.execution.executors.DefaultDebugExecutor.getDebugExecutorInstance())
+        waitUntil("debugged program to exit", timeoutMs = 180_000) { exitCode != null }
+        println("Debug exit code: $exitCode, debug process: $debugProcess")
+        assertTrue("runs under the native debugger: $debugProcess", debugProcess is com.jetbrains.cidr.execution.debugger.CidrLocalDebugProcess)
+        assertEquals(5, exitCode)
+        assertTrue("built with -g", java.io.File(source.parent.path, ".sac-build/dbg").canExecute())
+    }
+
+    fun testRunConfigurationReportsCompileErrors() {
+        val source = fixture.addFileToProject("broken.sac", "int main()\n{\n    return nope;\n}\n").virtualFile
+        val configuration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)
+            .configuration as org.sacbase.jetbrains.run.SacRunConfiguration
+        val output = com.intellij.execution.process.CapturingProcessHandler(
+            org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration),
+        ).runProcess(180_000)
+        assertTrue(output.exitCode != 0)
+        assertTrue(output.stdout.contains("=== Compilation failed"))
+    }
+
     private fun openAndWaitForServer(name: String, text: String) {
         fixture.addFileToProject(name, text)
         fixture.configureFromTempProjectFile(name)

@@ -47,7 +47,7 @@ object Sac2cCommands {
         return ProjectLocator.getInstance().guessProjectForFile(file)
     }
 
-    private fun localSac2c(source: File): String {
+    internal fun localSac2c(source: File): String {
         val configured = SacSettings.getInstance().state.compilerPath
         return ExecutableLocator.sac2c(projectOf(source))?.absolutePath
             ?: throw ExecutionException(
@@ -108,9 +108,9 @@ object Sac2cCommands {
         }
     }
 
-    private fun remoteSac2c(): String = SacSettings.getInstance().state.compilerPath?.takeIf { it.isNotBlank() } ?: "sac2c"
+    internal fun remoteSac2c(): String = SacSettings.getInstance().state.compilerPath?.takeIf { it.isNotBlank() } ?: "sac2c"
 
-    private fun inWsl(source: File, command: List<String>): GeneralCommandLine {
+    internal fun inWsl(source: File, command: List<String>): GeneralCommandLine {
         if (!SystemInfo.isWindows) {
             throw ExecutionException("The wsl backend is for Windows hosts. Use the local backend on Linux/macOS.")
         }
@@ -124,7 +124,7 @@ object Sac2cCommands {
         return GeneralCommandLine(args).inDirectoryOf(source)
     }
 
-    private fun inDocker(source: File, command: List<String>): GeneralCommandLine {
+    internal fun inDocker(source: File, command: List<String>): GeneralCommandLine {
         val settings = SacSettings.getInstance()
         val image = settings.state.dockerImage.orEmpty().trim()
         if (image.isEmpty()) {
@@ -135,8 +135,8 @@ object Sac2cCommands {
         return GeneralCommandLine(args).inDirectoryOf(source)
     }
 
-    private fun GeneralCommandLine.inDirectoryOf(source: File): GeneralCommandLine =
+    internal fun GeneralCommandLine.inDirectoryOf(source: File): GeneralCommandLine =
         withWorkDirectory(source.parentFile).withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
 
-    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+    internal fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
 }

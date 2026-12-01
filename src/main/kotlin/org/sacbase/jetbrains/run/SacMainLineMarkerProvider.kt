@@ -2,6 +2,9 @@ package org.sacbase.jetbrains.run
 
 import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.codeInsight.daemon.LineMarkerProvider
+import com.intellij.execution.Executor
+import com.intellij.execution.executors.DefaultDebugExecutor
+import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
@@ -19,8 +22,9 @@ import org.sacbase.jetbrains.actions.SacFileAction
 import org.sacbase.jetbrains.compiler.SourceFlags
 
 /**
- * Run button in the gutter next to `main` in .sac files: click runs the file, right-click also
- * offers Compile. Both use the file's `// sac2c: …` flags (see [SourceFlags]).
+ * Run button in the gutter next to `main` in .sac files: click runs the file's SaC run
+ * configuration (creating a temporary one if there is none), right-click also offers Debug and
+ * Compile. All use the file's `// sac2c: …` flags (see [SourceFlags]).
  *
  * .sac files are TextMate files whose PSI is a single leaf holding the whole text, so the marker
  * is attached to that leaf with the text range of the `main` name.
@@ -58,13 +62,26 @@ class SacMainLineMarkerProvider : LineMarkerProvider {
         ) {
 
         override fun createGutterRenderer(): GutterIconRenderer = object : LineMarkerGutterIconRenderer<PsiElement>(this) {
-            override fun getClickAction(): AnAction = FileAction("Run ${file.name}", RUN_ACTION_ID)
-            override fun getPopupMenuActions(): ActionGroup =
-                DefaultActionGroup(FileAction("Run ${file.name}", RUN_ACTION_ID), FileAction("Compile ${file.name}", COMPILE_ACTION_ID))
+            override fun getClickAction(): AnAction = ConfigurationAction(DefaultRunExecutor.getRunExecutorInstance())
+            override fun getPopupMenuActions(): ActionGroup = DefaultActionGroup(
+                ConfigurationAction(DefaultRunExecutor.getRunExecutorInstance()),
+                ConfigurationAction(DefaultDebugExecutor.getDebugExecutorInstance()),
+                FileAction("Compile ${file.name}", COMPILE_ACTION_ID),
+            )
             override fun isNavigateAction(): Boolean = true
         }
 
-        /** Runs the Run / Compile action for this marker's file, independent of the editor selection. */
+        /** Runs or debugs this file's SaC run configuration. */
+        private inner class ConfigurationAction(private val executor: Executor) :
+            DumbAwareAction("${executor.actionName} ${file.name}", null, executor.icon) {
+            override fun actionPerformed(e: AnActionEvent) {
+                val project = e.project ?: return
+                FileDocumentManager.getInstance().saveAllDocuments()
+                SacRunConfigurationProducer.launch(project, file, executor)
+            }
+        }
+
+        /** Runs the Compile action for this marker's file, independent of the editor selection. */
         private inner class FileAction(text: String, private val actionId: String) :
             DumbAwareAction(text, null, ActionManager.getInstance().getAction(actionId)?.templatePresentation?.icon) {
             override fun actionPerformed(e: AnActionEvent) {

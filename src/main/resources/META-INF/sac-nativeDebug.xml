@@ -1,0 +1,11 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <programRunner implementation="org.sacbase.jetbrains.run.debug.SacDebugRunner"/>
+    </extensions>
+    <extensions defaultExtensionNs="cidr.debugger">
+        <languageSupport language="" order="first" implementationClass="org.sacbase.jetbrains.run.debug.SacDebuggerLanguageSupport"/>
+    </extensions>
+    <extensions defaultExtensionNs="org.sacbase.sac">
+        <debugSupport implementation="org.sacbase.jetbrains.run.debug.SacNativeDebugSupport"/>
+    </extensions>
+</idea-plugin>

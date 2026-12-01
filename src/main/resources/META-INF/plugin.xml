@@ -13,6 +13,7 @@
       <li>Structure view</li>
       <li>Code folding for functions, with-loops and comments</li>
       <li>Compile and run actions (local, WSL or Docker backend)</li>
+      <li>SaC run configurations: source file, sac2c flags, program arguments; Run, and Debug with LLDB in CLion</li>
     </ul>
     The language server is shared with the SaC VS Code extension and requires Node.js 18+.
     ]]></description>
@@ -20,12 +21,20 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
     <depends>org.jetbrains.plugins.textmate</depends>
+    <!-- Debugging SaC run configurations with LLDB (CLion bundles this plugin). -->
+    <depends optional="true" config-file="sac-nativeDebug.xml">com.intellij.nativeDebug</depends>
+
+    <extensionPoints>
+        <extensionPoint qualifiedName="org.sacbase.sac.debugSupport" interface="org.sacbase.jetbrains.run.SacDebugSupport" dynamic="true"/>
+    </extensionPoints>
 
     <extensions defaultExtensionNs="com.intellij">
         <platform.lsp.integrationProvider implementation="org.sacbase.jetbrains.lsp.SacLspIntegrationProvider"/>
         <fileIconProvider implementation="org.sacbase.jetbrains.SacFileIconProvider"/>
         <!-- .sac files are TextMate files; their PSI language is "textmate". -->
         <codeInsight.lineMarkerProvider language="textmate" implementationClass="org.sacbase.jetbrains.run.SacMainLineMarkerProvider"/>
+        <configurationType implementation="org.sacbase.jetbrains.run.SacRunConfigurationType"/>
+        <runConfigurationProducer implementation="org.sacbase.jetbrains.run.SacRunConfigurationProducer"/>
         <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
                                  id="org.sacbase.sac.settings" displayName="SaC"/>
         <notificationGroup id="SaC" displayType="BALLOON"/>
