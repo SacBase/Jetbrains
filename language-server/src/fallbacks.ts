@@ -16,15 +16,15 @@ import type { Definition, Hover, Location, Position } from "vscode-languageserve
 import { CONTROL_OR_RETURN_HEADER_PATTERN } from "$constants/regex";
 import { provideHoverFallback } from "$extension/fallback/hover-info/hoverProvider";
 import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
-import { collectSacFiles, uriToFsPath } from "$util/documentUtils";
+import { uriToFsPath } from "$util/documentUtils";
 import { splitNormalizedLines } from "$util/newlines";
 import { cloneRegex, escapeRegExp } from "$util/regex";
 import { maskNonCodeText } from "$util/sourceFile";
 
 import { importStatements, moduleIndex, moduleOfFile, reachableModules } from "./imports";
-import { searchRoots } from "./modules";
+import { findModuleDeclarations, searchRoots } from "./modules";
 import { findVariableDefinition, isCallSite } from "./variables";
-import { discoverStdlibSourceRoots, FUNCTION_HEADER_PATTERN, headerParameters, splitTopLevelCommas } from "./sourceModel";
+import { discoverStdlibSourceRoots, FUNCTION_HEADER_PATTERN, headerParameters, sacSourceFiles, splitTopLevelCommas } from "./sourceModel";
 import * as shim from "./vscodeShim";
 
 /**
@@ -152,7 +152,7 @@ function findDefinitionsByName(
   const seenFiles = new Set<string>();
 
   for (const root of roots) {
-    for (const filePath of collectSacFiles(root, excludedDirNames)) {
+    for (const filePath of sacSourceFiles(root, excludedDirNames)) {
       const uri = pathToFileURL(filePath).toString();
       if (seenFiles.has(uri)) {
         continue;
@@ -243,6 +243,34 @@ function rankDefinitions(locations: Location[], currentUri: string, currentText:
     .map((entry) => entry.location);
 }
 
+function symbolStartOffset(document: TextDocument, position: Position, character: number): number {
+  return document.offsetAt({ line: position.line, character });
+}
+
+/**
+ * The [locations] of definitions of [name] (called at [nameStart]) that the document can reach:
+ * its own, and those in modules reachable through its imports. For `M::name`, only modules
+ * reachable from M. Empty when none is reachable.
+ */
+export function reachableDefinitions(
+  query: Pick<FallbackDefinitionQuery, "document" | "workspaceRoots" | "openDocuments" | "excludedDirNames" | "compilerArgs">,
+  name: string,
+  nameStart: number,
+  locations: Location[],
+): Location[] {
+  const text = query.document.getText();
+  const qualifier = /([A-Za-z_]\w*)\s*::\s*$/.exec(maskNonCodeText(text).slice(Math.max(0, nameStart - 64), nameStart));
+  const statements = qualifier
+    ? [{ keyword: "use" as const, module: qualifier[1], all: true, symbols: [], except: [], start: 0, end: 0, symbolOffsets: [] }]
+    : importStatements(text);
+  const reachable = reachableModules(statements, name, moduleIndex(query));
+  return locations.filter((location) => {
+    if (!qualifier && location.uri === query.document.uri) return true;
+    const module = moduleOfFile(uriToFsPath(location.uri));
+    return module !== undefined && reachable.has(module);
+  });
+}
+
 export function provideFallbackDefinition(query: FallbackDefinitionQuery): Definition | null {
   const symbol = getSymbolAtPosition(query.document, query.position);
   if (!symbol) {
@@ -271,16 +299,8 @@ export function provideFallbackDefinition(query: FallbackDefinitionQuery): Defin
   const callArity = called ? argumentCount(query.document.getText(), symbolEnd) : null;
 
   // Functions: prefer definitions the file reaches through its imports (or its own).
-  let reachable: Set<string> | null = null;
-  const reachableOnly = (locations: Location[]): Location[] => {
-    if (!called) return locations;
-    reachable ??= reachableModules(importStatements(query.document.getText()), symbol.name, moduleIndex(query));
-    return locations.filter((location) => {
-      if (location.uri === query.document.uri) return true;
-      const module = moduleOfFile(uriToFsPath(location.uri));
-      return module !== undefined && reachable!.has(module);
-    });
-  };
+  const reachableOnly = (locations: Location[]): Location[] =>
+    called ? reachableDefinitions(query, symbol.name, symbolStartOffset(query.document, query.position, symbol.start), locations) : locations;
   const rank = (locations: Location[]) => rankDefinitions(locations, query.document.uri, query.document.getText(), callArity);
 
   const reachableProject = reachableOnly(projectLocations);
@@ -296,6 +316,17 @@ export function provideFallbackDefinition(query: FallbackDefinitionQuery): Defin
   const reachableStdlib = reachableOnly(stdlibLocations);
   if (reachableStdlib.length > 0) {
     return rank(reachableStdlib);
+  }
+  // `M::f` with no reachable f: M itself rather than unrelated files.
+  const qualifier = called ? /([A-Za-z_]\w*)\s*::\s*$/.exec(maskNonCodeText(query.document.getText()).slice(Math.max(0, symbolStartOffset(query.document, query.position, symbol.start) - 64), symbolStartOffset(query.document, query.position, symbol.start))) : null;
+  if (qualifier) {
+    const modules = findModuleDeclarations({ ...query }, qualifier[1]);
+    if (modules.length > 0) {
+      return modules.map((declaration) => {
+        const document = TextDocument.create(declaration.uri, "sac", 0, fs.readFileSync(declaration.filePath, "utf8"));
+        return { uri: declaration.uri, range: { start: document.positionAt(declaration.offset), end: document.positionAt(declaration.offset + declaration.name.length) } };
+      });
+    }
   }
   // Nothing reachable: everything found, project first.
   if (projectLocations.length > 0) return rank(projectLocations);

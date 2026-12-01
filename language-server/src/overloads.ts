@@ -309,14 +309,15 @@ export function provideFunctionHover(context: IntelligenceContext, position: Pos
 
   const masked = maskNonCodeText(text);
   const qualifier = /([A-Za-z_]\w*)\s*::\s*$/.exec(masked.slice(Math.max(0, nameStart - 64), nameStart));
-  const found = collectCandidates(context, symbol.name, qualifier ? qualifier[1] : null);
+  // Only overloads the file can reach through its imports (and its own); all when none is
+  // reachable. `M::f` reaches M and what M passes on.
+  const statements = qualifier
+    ? [{ keyword: "use" as const, module: qualifier[1], all: true, symbols: [], except: [], start: 0, end: 0, symbolOffsets: [] }]
+    : importStatements(text);
+  const reachable = reachableModules(statements, symbol.name, moduleIndex(context));
+  const found = collectCandidates(context, symbol.name, null).filter((candidate) => !qualifier || (candidate.file.model.module !== undefined && reachable.has(candidate.file.model.module)));
   if (found.length === 0) return null;
-
-  // Only overloads the file can reach through its imports (and its own); all when none is reachable.
-  const reachable = reachableModules(importStatements(text), symbol.name, moduleIndex(context));
-  const visible = qualifier
-    ? found
-    : found.filter((candidate) => candidate.current || (candidate.file.model.module !== undefined && reachable.has(candidate.file.model.module)));
+  const visible = found.filter((candidate) => candidate.current || (candidate.file.model.module !== undefined && reachable.has(candidate.file.model.module)));
   const candidates = visible.length > 0 ? visible : found;
   const notImported = found.length - candidates.length;
 

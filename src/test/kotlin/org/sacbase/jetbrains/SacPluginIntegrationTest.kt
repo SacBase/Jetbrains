@@ -522,6 +522,8 @@ class SacPluginIntegrationTest : UsefulTestCase() {
 
     fun testOverloadsLimitedToImportedModules() {
         addModulesAAndB()
+        // A program (no module) with its own f, like the sac2c test suite's mini-stdlib.sac.
+        fixture.addFileToProject("tests/mini.sac", "int f(int x)\n{\n    return x;\n}\n")
         openAndWaitForServer("usea.sac", "use A: all;\n\nint main()\n{\n    return f(1);\n}\n")
         val hover = hoverText(positionOf("f(1)", 0))
         println("Hover with use A: $hover")
@@ -539,6 +541,24 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         openAndWaitForServer("usec.sac", "use C: all;\n\nint main()\n{\n    return f(1);\n}\n")
         val hover = hoverText(positionOf("f(1)", 0))
         assertTrue("C imports and exports B: $hover", hover.contains("From B.") && !hover.contains("From A."))
+
+        WriteCommandAction.runWriteCommandAction(fixture.project) {
+            fixture.editor.document.setText("int main()\n{\n    return C::f(1) + C::nothere(2);\n}\n")
+            com.intellij.psi.PsiDocumentManager.getInstance(fixture.project).commitDocument(fixture.editor.document)
+        }
+        val (client, identifier) = lspIdentifier()
+        fun targets(token: String): List<String> {
+            var result = emptyList<String>()
+            waitUntil("definition of $token") {
+                result = client.sendRequestSync(15_000) { server ->
+                    server.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(identifier, positionOf(token, 3)))
+                }?.left.orEmpty().map { it.uri.substringAfterLast('/') + ":" + it.range.start.line }
+                result.isNotEmpty()
+            }
+            return result
+        }
+        assertEquals("C::f goes to B, which C passes on", listOf("B.sac:5"), targets("C::f"))
+        assertEquals("an unknown C::name goes to module C", listOf("C.sac:0"), targets("C::nothere"))
     }
 
     fun testUnusedImportsAndImportQuickFix() {
