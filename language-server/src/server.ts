@@ -40,13 +40,13 @@ import type {
 import { CodeActionKind, createConnection, ProposedFeatures, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 
 import { getDefaultSettings, type SacSettings, updateSettings } from "$extension/settings";
-import { createDiagnosticsWorkflow } from "$lsp-server/methods/textDocument/diagnostics/workflow";
 import { provideHover } from "$lsp-server/methods/textDocument/hover/hover";
 import { provideDefinition } from "$lsp-server/methods/textDocument/navigation/provider";
 import { getCompilerNavigationRuntime } from "$sac2c/invoke";
 import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
 import { uriToFsPath } from "$util/documentUtils";
 
+import { createDiagnosticsWorkflow, type DiagnosticsDepth, readDiagnosticsDepth } from "./diagnostics";
 import { configureFallbacks, type FallbackDefinitionQuery, provideFallbackDefinition, provideFallbackHover, reachableDefinitions } from "./fallbacks";
 import { importStatements } from "./imports";
 import { allModuleSymbols, clearModuleCache, type IntelligenceContext, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
@@ -67,7 +67,6 @@ let workspaceRoots: string[] = [workspaceRoot];
 let extensionInstallRoot = "";
 let settings: SacSettings = getDefaultSettings();
 let formatSettings: FormatSettings = DEFAULT_FORMAT_SETTINGS;
-const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
  * When sac2c diagnostics run. The shared settings only know onSave / onType / manual, so the
@@ -75,6 +74,7 @@ const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
  */
 type DiagnosticsTrigger = "onSave" | "onType" | "both" | "manual";
 let diagnosticsTrigger: DiagnosticsTrigger = "onSave";
+let diagnosticsDepth: DiagnosticsDepth = "typecheck";
 
 function readDiagnosticsTrigger(configuration: unknown): DiagnosticsTrigger {
   const sac = (configuration as { sac?: { diagnostics?: { mode?: unknown } } } | null)?.sac;
@@ -136,8 +136,8 @@ function scheduleImportCheck(document: TextDocument): void {
 const diagnosticsWorkflow = createDiagnosticsWorkflow({
   connection: diagnosticsConnection,
   documents,
-  pendingTimers,
   getSettings: () => settings,
+  getDepth: () => diagnosticsDepth,
   getWorkspaceRoot: () => workspaceRoot,
   getWorkspaceRoots: () => workspaceRoots,
   runSafely,
@@ -215,6 +215,7 @@ function applyConfiguration(configuration: unknown): void {
   const previousCompiler = JSON.stringify([settings.compilerPath, settings.compilerExtraArgs, settings.executionBackend]);
   settings = updateSettings(configuration);
   diagnosticsTrigger = readDiagnosticsTrigger(configuration);
+  diagnosticsDepth = readDiagnosticsDepth(configuration);
   formatSettings = readFormatSettings(configuration);
 
   // Compiler-derived caches only depend on which sac2c runs and its library paths.
@@ -569,7 +570,9 @@ connection.onDidChangeConfiguration((change) => {
         return;
       }
 
-      await Promise.all(documents.all().map((document) => diagnosticsWorkflow.validateDocument(document)));
+      if (diagnosticsTrigger !== "manual") {
+        await Promise.all(documents.all().map((document) => diagnosticsWorkflow.validateDocument(document)));
+      }
     })(),
     "configuration change",
   );
@@ -595,6 +598,8 @@ documents.onDidChangeContent((event) => {
 
 documents.onDidSave((event) => {
   if (checksOnSave()) {
+    // Check right away instead of waiting for the typing pause; skipped if this text was just checked.
+    diagnosticsWorkflow.cancelScheduled(event.document.uri);
     runSafely(diagnosticsWorkflow.validateDocument(event.document), `save document validate (${event.document.uri})`);
   }
 });
