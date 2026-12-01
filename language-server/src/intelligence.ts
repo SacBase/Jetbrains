@@ -7,6 +7,7 @@
  * called function when its overloads agree.
  */
 import { execFile } from "child_process";
+import * as fs from "fs";
 import * as path from "path";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { CompletionItem, Hover, Position } from "vscode-languageserver/node";
@@ -27,6 +28,7 @@ import {
   type SacStruct,
   splitTopLevelCommas,
 } from "./sourceModel";
+import { searchRoots } from "./modules";
 import { type Introduction, listLocals, resolveVariable } from "./variables";
 
 export interface IntelligenceContext {
@@ -61,7 +63,7 @@ export interface Models {
 export function collectModels(context: IntelligenceContext): Models {
   const openTexts = new Map(context.openDocuments.map((document) => [document.uri, document.getText()]));
   const current = parseSource(context.document.getText());
-  const project = modelsUnder(context.workspaceRoots, context.excludedDirNames, openTexts).filter((entry) => entry.uri !== context.document.uri);
+  const project = modelsUnder(searchRoots(context.workspaceRoots, context.document.uri), context.excludedDirNames, openTexts).filter((entry) => entry.uri !== context.document.uri);
   const stdlibRoots = discoverStdlibSourceRoots(
     [...context.workspaceRoots, path.dirname(uriToFsPath(context.document.uri))],
     context.compilerArgs,
@@ -364,6 +366,19 @@ function knownModules(models: Models, compilerArgs: string[]): string[] {
   return [...names].sort();
 }
 
+/** Modules a module file imports whole (`import M: all;`); given a path or the text itself. */
+function reexportedModules(fileOrText: string): string[] {
+  let text = fileOrText;
+  if (!fileOrText.includes("\n")) {
+    try {
+      text = fs.readFileSync(fileOrText, "utf8");
+    } catch {
+      return [];
+    }
+  }
+  return [...maskNonCodeText(text).matchAll(/^[ \t]*import\s+([A-Za-z_]\w*)\s*:\s*all\b/gm)].map((match) => match[1]);
+}
+
 export async function provideCompletion(context: IntelligenceContext, position: Position): Promise<CompletionItem[]> {
   const text = context.document.getText();
   const offset = context.document.offsetAt(position);
@@ -372,6 +387,43 @@ export async function provideCompletion(context: IntelligenceContext, position: 
   const linePrefix = masked.slice(lineStart, offset);
   const models = collectModels(context);
   const items = new Map<string, CompletionItem>();
+
+  // 0. After `Module::` -> the symbols that module exports (compiled module), else the functions in its sources.
+  const qualified = /([A-Za-z_]\w*)\s*::\s*([A-Za-z_]\w*)?$/.exec(linePrefix);
+  if (qualified) {
+    const module = qualified[1];
+    let symbols = await moduleSymbols(context.compiler, context.compilerArgs, module);
+    // The module's own sources, plus modules it re-exports through `import M: all` (Array -> ArrayBasics, ...).
+    const entries = [...models.project, ...models.stdlib];
+    const sources: ModelEntry[] = [];
+    const visited = new Set<string>();
+    const visit = (name: string, depth: number): void => {
+      if (visited.has(name) || depth > 4) return;
+      visited.add(name);
+      for (const entry of entries.filter((candidate) => candidate.model.module === name)) {
+        sources.push(entry);
+        const text = entry.uri === context.document.uri ? context.document.getText() : null;
+        for (const reexport of reexportedModules(text ?? entry.filePath)) visit(reexport, depth + 1);
+      }
+    };
+    visit(module, 0);
+    if (symbols.length === 0) {
+      symbols = [...new Set(sources.flatMap((entry) => entry.model.functions.map((fn) => fn.name)))].filter((name) => /^[A-Za-z_]\w*$/.test(name)).sort();
+    }
+    const signatures = new Map<string, SacFunction[]>();
+    for (const fn of sources.flatMap((entry) => entry.model.functions)) {
+      signatures.set(fn.name, [...(signatures.get(fn.name) ?? []), fn]);
+    }
+    return symbols.map((symbol) => {
+      const overloads = signatures.get(symbol) ?? [];
+      return {
+        label: symbol,
+        kind: CompletionItemKind.Function,
+        detail: overloads.length === 1 ? formatSignature(overloads[0]) : overloads.length > 1 ? `${overloads.length} overloads (${module})` : module,
+        documentation: overloads.length > 1 ? overloads.map(formatSignature).join("\n") : undefined,
+      };
+    });
+  }
 
   // 1. Struct fields after a dot: `p.` / `a.inner.`
   const access = /([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)?$/.exec(linePrefix);

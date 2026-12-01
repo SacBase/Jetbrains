@@ -503,6 +503,17 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(hover, hover.contains("double goo(double[x] b, double[y] a)") && hover.contains("Guarded."))
     }
 
+    fun testCompletionAfterModuleQualifier() {
+        fixture.addFileToProject("geo/Geo.sac", "module Geo;\n\nexport all;\n\nint area(int r)\n{\n    return r;\n}\n\nint perimeter(int r)\n{\n    return r;\n}\n")
+        openAndWaitForServer("qualified.sac", "use Geo: all;\n\nint main()\n{\n    x = Geo::\n    return 0;\n}\n")
+        val (client, identifier) = lspIdentifier()
+        val items = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, positionOf("Geo::\n", 5)))
+        }?.let { it.left ?: it.right?.items }.orEmpty().map { it.label }
+        println("Geo:: completion: $items")
+        assertEquals(listOf("area", "perimeter"), items.sorted())
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

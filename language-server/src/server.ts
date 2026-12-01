@@ -188,7 +188,7 @@ connection.onInitialize((params) => {
       codeLensProvider: { resolveProvider: false },
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
-      completionProvider: { triggerCharacters: ["."], resolveProvider: false },
+      completionProvider: { triggerCharacters: [".", ":"], resolveProvider: false },
     },
     serverInfo: { name: "sac-language-server" },
   };
