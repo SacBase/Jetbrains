@@ -101,6 +101,11 @@ const libstatCache = new Map<string, Promise<string[]>>();
  * Operators are left out; an unknown module yields an empty list.
  */
 export function moduleSymbols(compiler: string | null, compilerArgs: string[], module: string): Promise<string[]> {
+  return allModuleSymbols(compiler, compilerArgs, module).then((symbols) => symbols.filter((symbol) => /^[A-Za-z_]\w*$/.test(symbol)));
+}
+
+/** Like [moduleSymbols], operators (`+`, `==`) included. */
+export function allModuleSymbols(compiler: string | null, compilerArgs: string[], module: string): Promise<string[]> {
   if (!compiler) {
     return Promise.resolve([]);
   }
@@ -115,9 +120,7 @@ export function moduleSymbols(compiler: string | null, compilerArgs: string[], m
       execFile(compiler, [...pathArgs, "-libstat", module], { timeout: 15_000, maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => {
         const symbols = new Set<string>();
         for (const match of String(stdout).matchAll(/^Symbol:\s+(\S+)/gm)) {
-          if (/^[A-Za-z_]\w*$/.test(match[1])) {
-            symbols.add(match[1]);
-          }
+          symbols.add(match[1]);
         }
         resolve([...symbols].sort());
       });

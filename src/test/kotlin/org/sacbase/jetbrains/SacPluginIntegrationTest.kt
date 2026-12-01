@@ -541,6 +541,41 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("C imports and exports B: $hover", hover.contains("From B.") && !hover.contains("From A."))
     }
 
+    fun testUnusedImportsAndImportQuickFix() {
+        addModulesAAndB()
+        fixture.addFileToProject("mods/D.sac", "module D;\n\nexport all;\n\nint k(int x)\n{\n    return x;\n}\n")
+        openAndWaitForServer("imports.sac", "use A: { f, g };\nuse D: all;\n\nint main()\n{\n    return f(1);\n}\n")
+        val (client, identifier) = lspIdentifier()
+
+        var messages = emptyList<String>()
+        waitUntil("unused import hints") {
+            val all = fixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.INFORMATION)
+            messages = all.mapNotNull { it.description }.filter { it.contains("used") }
+            messages.size >= 2
+        }
+        println("Unused import hints: $messages")
+        assertTrue(messages.toString(), messages.any { it.contains("g from A is never used") })
+        assertTrue(messages.toString(), messages.any { it.contains("Unused use of D") })
+
+        // Missing import: h is only in B (and C, which passes B on); B comes first since the file already uses it.
+        WriteCommandAction.runWriteCommandAction(fixture.project) {
+            val document = fixture.editor.document
+            document.setText("use A: { f };\n\nint main()\n{\n    return f(1) + h(2);\n}\n")
+            com.intellij.psi.PsiDocumentManager.getInstance(fixture.project).commitDocument(document)
+        }
+        var titles = emptyList<String>()
+        waitUntil("import quick fixes") {
+            titles = client.sendRequestSync(15_000) { server ->
+                server.textDocumentService.codeAction(
+                    org.eclipse.lsp4j.CodeActionParams(identifier, org.eclipse.lsp4j.Range(positionOf("h(2)", 0), positionOf("h(2)", 0)), org.eclipse.lsp4j.CodeActionContext(emptyList())),
+                )
+            }.orEmpty().mapNotNull { it.right?.title }
+            titles.isNotEmpty()
+        }
+        println("Import quick fixes: $titles")
+        assertEquals(listOf("Import 'h' from B (use B: { h })", "Import 'h' from C (use C: { h })"), titles)
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

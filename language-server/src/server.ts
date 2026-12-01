@@ -20,7 +20,10 @@ import type {
   DocumentRangeFormattingParams,
   DocumentSymbol,
   DocumentSymbolParams,
+  CodeAction,
+  CodeActionParams,
   CodeLens,
+  Diagnostic,
   CodeLensParams,
   FoldingRange,
   FoldingRangeParams,
@@ -33,7 +36,7 @@ import type {
   ReferenceParams,
   TextEdit,
 } from "vscode-languageserver/node";
-import { createConnection, ProposedFeatures, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
+import { CodeActionKind, createConnection, ProposedFeatures, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 
 import { getDefaultSettings, type SacSettings, updateSettings } from "$extension/settings";
 import { createDiagnosticsWorkflow } from "$lsp-server/methods/textDocument/diagnostics/workflow";
@@ -48,6 +51,7 @@ import { clearModuleCache, type IntelligenceContext, prewarm, provideCompletion,
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideFoldingRanges } from "./folding";
+import { provideImportCodeActions, unusedImportDiagnostics } from "./importActions";
 import { provideCodeLenses } from "./lenses";
 import { type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
@@ -63,8 +67,56 @@ let settings: SacSettings = getDefaultSettings();
 let formatSettings: FormatSettings = DEFAULT_FORMAT_SETTINGS;
 const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/**
+ * Diagnostics from two sources share one publish per document: sac2c's (through the shared
+ * workflow, which calls sendDiagnostics) and the server's own unused-import hints.
+ */
+const compilerDiagnostics = new Map<string, Diagnostic[]>();
+const importDiagnostics = new Map<string, Diagnostic[]>();
+
+function publishDiagnostics(uri: string): void {
+  void connection.sendDiagnostics({ uri, diagnostics: [...(compilerDiagnostics.get(uri) ?? []), ...(importDiagnostics.get(uri) ?? [])] });
+}
+
+const diagnosticsConnection = new Proxy(connection, {
+  get(target, property, receiver) {
+    if (property === "sendDiagnostics") {
+      return (params: { uri: string; diagnostics: Diagnostic[] }) => {
+        compilerDiagnostics.set(params.uri, params.diagnostics);
+        publishDiagnostics(params.uri);
+        return Promise.resolve();
+      };
+    }
+    const value = Reflect.get(target, property, receiver);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
+
+const importTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Recomputes unused imports shortly after the document stops changing. */
+function scheduleImportCheck(document: TextDocument): void {
+  clearTimeout(importTimers.get(document.uri));
+  importTimers.set(
+    document.uri,
+    setTimeout(() => {
+      importTimers.delete(document.uri);
+      const current = documents.get(document.uri);
+      if (!current) return;
+      runSafely(
+        unusedImportDiagnostics(intelligenceContext(current)).then((diagnostics) => {
+          if (documents.get(document.uri)?.version !== current.version) return;
+          importDiagnostics.set(document.uri, diagnostics);
+          publishDiagnostics(document.uri);
+        }),
+        `unused imports (${document.uri})`,
+      );
+    }, 400),
+  );
+}
+
 const diagnosticsWorkflow = createDiagnosticsWorkflow({
-  connection,
+  connection: diagnosticsConnection,
   documents,
   pendingTimers,
   getSettings: () => settings,
@@ -186,6 +238,7 @@ connection.onInitialize((params) => {
       documentSymbolProvider: true,
       foldingRangeProvider: true,
       codeLensProvider: { resolveProvider: false },
+      codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
       completionProvider: { triggerCharacters: [".", ":"], resolveProvider: false },
@@ -375,6 +428,20 @@ connection.onCodeLens((params: CodeLensParams): CodeLens[] => {
   }
 });
 
+connection.onCodeAction(async (params: CodeActionParams): Promise<CodeAction[]> => {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    return [];
+  }
+
+  try {
+    return await provideImportCodeActions(intelligenceContext(document), params.range, params.context.diagnostics);
+  } catch (error) {
+    connection.console.error(`[codeAction] provider crashed: ${describeError(error)}`);
+    return [];
+  }
+});
+
 connection.onDocumentFormatting((params: DocumentFormattingParams): TextEdit[] => {
   const document = documents.get(params.textDocument.uri);
   if (!document) {
@@ -440,6 +507,7 @@ connection.onDidChangeConfiguration((change) => {
 
 documents.onDidOpen((event) => {
   prewarm(intelligenceContext(event.document));
+  scheduleImportCheck(event.document);
 
   if (settings.diagnosticsMode === "manual") {
     return;
@@ -454,6 +522,7 @@ documents.onDidOpen((event) => {
 });
 
 documents.onDidChangeContent((event) => {
+  scheduleImportCheck(event.document);
   if (settings.diagnosticsMode === "onType") {
     diagnosticsWorkflow.scheduleOnTypeValidation(event.document);
   }
@@ -466,6 +535,10 @@ documents.onDidSave((event) => {
 });
 
 documents.onDidClose((event) => {
+  clearTimeout(importTimers.get(event.document.uri));
+  importTimers.delete(event.document.uri);
+  importDiagnostics.delete(event.document.uri);
+  compilerDiagnostics.delete(event.document.uri);
   diagnosticsWorkflow.handleDocumentClose(event.document.uri);
 });
 

@@ -19,6 +19,7 @@ reimplemented, the plugin bundles them at build time.
 | Module names after `use` / `import` and in `Module::f`: go to declaration (a list when several files declare the module) and hover with each module's header comment | language server (workspace and Stdlib sources, `.sac` and `.xsac`) |
 | Hover on a call: the doc comments of the overloads it can resolve to. Overloads are ruled out by argument count and, where argument types are known, by the type hierarchy (`int` ⊂ `int[*]`, `int[3]` ⊂ `int[.]` ⊂ `int[+]`) and type patterns (`int[n,n]`, `int[d:shp]`, `int[3:shp]`); current file first, then documented ones, then used modules | language server |
 | Import tree: hover and go to declaration only show overloads the file reaches through its `use` / `import` statements (following modules that import and re-export), falling back to all when none is reachable | language server |
+| Unused `use` / `import` entries greyed out, with a quick fix to remove them; Alt+Enter on a call to a function the file does not reach offers `use M: { f }` (modules already used first, then project modules, then Stdlib; extends an existing `use M: { … }` list) | language server, `sac2c -libstat` for compiled modules |
 | Code lenses above functions: "3 overloads in 2 files" (when there is more than one) and "5 usages"; click to list them | language server |
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
