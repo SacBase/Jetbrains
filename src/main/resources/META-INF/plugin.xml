@@ -28,6 +28,8 @@
         <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
                                  id="org.sacbase.sac.settings" displayName="SaC"/>
         <notificationGroup id="SaC" displayType="BALLOON"/>
+        <liveTemplateContext contextId="SAC" implementation="org.sacbase.jetbrains.templates.SacTemplateContextType"/>
+        <defaultLiveTemplates file="/liveTemplates/SaC.xml"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij.textmate">

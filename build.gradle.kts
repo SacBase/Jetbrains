@@ -110,7 +110,7 @@ val bundleLanguageServer = tasks.register<Exec>("bundleLanguageServer") {
 }
 
 /**
- * Builds a TextMate bundle (VS Code layout) from the extension's grammars, snippets and language
+ * Builds a TextMate bundle (VS Code layout) from the extension's grammars and language
  * configuration. The TextMate plugin reads a trimmed package.json containing only what it needs.
  */
 val generateTextMateBundle = tasks.register("generateTextMateBundle") {
@@ -121,7 +121,6 @@ val generateTextMateBundle = tasks.register("generateTextMateBundle") {
     inputs.file(vscodeDir.resolve("package.json"))
     inputs.file(vscodeDir.resolve("language-configuration.json"))
     inputs.dir(vscodeDir.resolve("syntaxes"))
-    inputs.dir(vscodeDir.resolve("snippets"))
     outputs.dir(outputDir)
 
     doLast {
@@ -144,15 +143,161 @@ val generateTextMateBundle = tasks.register("generateTextMateBundle") {
             "contributes" to linkedMapOf(
                 "languages" to contributes["languages"],
                 "grammars" to grammars,
-                "snippets" to contributes["snippets"],
+                // Snippets become Live Templates instead (see generateLiveTemplates).
             ),
         )
         outputDir.resolve("package.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(trimmed)))
 
         vscodeDir.resolve("language-configuration.json").copyTo(outputDir.resolve("language-configuration.json"))
         vscodeDir.resolve("syntaxes").copyRecursively(outputDir.resolve("syntaxes"))
-        vscodeDir.resolve("snippets").copyRecursively(outputDir.resolve("snippets"))
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// VS Code snippets -> IntelliJ Live Templates
+// ---------------------------------------------------------------------------------------------
+
+/** VS Code snippet parsing and conversion (an object, so task actions do not capture the script). */
+object VsCodeSnippets {
+    /** A parsed piece of a VS Code snippet body. */
+    sealed interface SnippetPart {
+        data class Text(val value: String) : SnippetPart
+        data class Tabstop(val index: Int, val default: List<SnippetPart>, val choices: List<String> = emptyList()) : SnippetPart
+    }
+
+    /** Parses `${1:default}`, `${1|a,b|}`, `$1`, `${0}` and `\$` escapes (nested placeholders allowed). */
+    fun parseSnippet(body: String): List<SnippetPart> {
+        var pos = 0
+        fun parse(untilBrace: Boolean): List<SnippetPart> {
+            val parts = mutableListOf<SnippetPart>()
+            val text = StringBuilder()
+            fun flush() { if (text.isNotEmpty()) { parts += SnippetPart.Text(text.toString()); text.clear() } }
+            while (pos < body.length) {
+                val c = body[pos]
+                when {
+                    c == '\\' && pos + 1 < body.length && body[pos + 1] in "$}\\" -> { text.append(body[pos + 1]); pos += 2 }
+                    untilBrace && c == '}' -> { pos++; flush(); return parts }
+                    c == '$' && pos + 1 < body.length && body[pos + 1].isDigit() -> {
+                        val start = pos + 1
+                        pos = start
+                        while (pos < body.length && body[pos].isDigit()) pos++
+                        flush(); parts += SnippetPart.Tabstop(body.substring(start, pos).toInt(), emptyList())
+                    }
+                    c == '$' && body.startsWith("\${", pos) && pos + 2 < body.length && body[pos + 2].isDigit() -> {
+                        pos += 2
+                        val start = pos
+                        while (pos < body.length && body[pos].isDigit()) pos++
+                        val index = body.substring(start, pos).toInt()
+                        flush()
+                        when {
+                            body.startsWith(":", pos) -> { pos++; parts += SnippetPart.Tabstop(index, parse(untilBrace = true)) }
+                            body.startsWith("|", pos) -> {
+                                val end = body.indexOf("|}", pos + 1)
+                                val choices = body.substring(pos + 1, end).split(',')
+                                pos = end + 2
+                                parts += SnippetPart.Tabstop(index, listOf(SnippetPart.Text(choices.first())), choices)
+                            }
+                            else -> { pos++; parts += SnippetPart.Tabstop(index, emptyList()) }
+                        }
+                    }
+                    else -> { text.append(c); pos++ }
+                }
+            }
+            flush()
+            return parts
+        }
+        return parse(untilBrace = false)
+    }
+
+    fun plainText(parts: List<SnippetPart>): String = parts.joinToString("") {
+        when (it) {
+            is SnippetPart.Text -> it.value
+            is SnippetPart.Tabstop -> plainText(it.default)
+        }
+    }
+
+    fun xmlAttr(value: String): String = value
+        .replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "&#10;").replace("\t", "&#9;")
+
+    /**
+     * One `<template>` per usable prefix. Tab stops become variables `$VARn$` (same number = same
+     * variable, tab order by number), `$0` becomes `$END$`, and a `$0` default stays as text before it.
+     */
+    fun liveTemplatesXml(snippets: Map<String, Map<String, Any?>>, contextId: String): String {
+        val out = StringBuilder("<templateSet group=\"SaC\">\n")
+        for ((name, snippet) in snippets) {
+            val prefixes = when (val prefix = snippet["prefix"]) {
+                is String -> listOf(prefix)
+                is List<*> -> prefix.filterIsInstance<String>()
+                else -> emptyList()
+            }.filter { Regex("[A-Za-z_][A-Za-z0-9_]*").matches(it) }
+            val body = when (val raw = snippet["body"]) {
+                is String -> raw
+                is List<*> -> raw.joinToString("\n")
+                else -> continue
+            }
+
+            val defaults = sortedMapOf<Int, SnippetPart.Tabstop>()
+            val text = StringBuilder()
+            fun render(parts: List<SnippetPart>) {
+                for (part in parts) when (part) {
+                    is SnippetPart.Text -> text.append(part.value.replace("$", "$$"))
+                    is SnippetPart.Tabstop -> if (part.index == 0) {
+                        render(part.default)
+                        text.append("\$END$")
+                    } else {
+                        if (part.index !in defaults || (defaults.getValue(part.index).default.isEmpty() && part.default.isNotEmpty())) {
+                            defaults[part.index] = part
+                        }
+                        text.append("\$VAR${part.index}$")
+                    }
+                }
+            }
+            render(parseSnippet(body))
+
+            val description = (snippet["description"] as? String) ?: name
+            for (prefix in prefixes) {
+                out.append("  <template name=\"${xmlAttr(prefix)}\" value=\"${xmlAttr(text.toString())}\" description=\"${xmlAttr(description)}\" toReformat=\"false\" toShortenFQNames=\"false\">\n")
+                for ((index, tabstop) in defaults) {
+                    val expression = if (tabstop.choices.isNotEmpty()) "enum(${tabstop.choices.joinToString(",") { "\"$it\"" }})" else ""
+                    val default = "\"${plainText(tabstop.default).replace("\"", "\\\"")}\""
+                    out.append("    <variable name=\"VAR$index\" expression=\"${xmlAttr(expression)}\" defaultValue=\"${xmlAttr(default)}\" alwaysStopAt=\"true\"/>\n")
+                }
+                out.append("    <context>\n      <option name=\"$contextId\" value=\"true\"/>\n    </context>\n  </template>\n")
+            }
+        }
+        return out.append("</templateSet>\n").toString()
+    }
+}
+
+val liveTemplatesDir = layout.buildDirectory.dir("generated/liveTemplates")
+
+/** Converts the extension's snippets to Live Templates (abbreviation + Tab, Cmd+J). */
+val generateLiveTemplates = tasks.register("generateLiveTemplates") {
+    group = "sac"
+    description = "Converts the VS Code snippets into IntelliJ Live Templates."
+    val snippetsFile = sacVscodeDir.resolve("snippets/sac.code-snippets")
+    val outputDir = liveTemplatesDir.get().asFile
+    inputs.file(snippetsFile)
+    outputs.dir(outputDir)
+
+    doLast {
+        @Suppress("UNCHECKED_CAST")
+        val snippets = JsonSlurper().parse(snippetsFile) as Map<String, Map<String, Any?>>
+        val target = outputDir.resolve("liveTemplates/SaC.xml")
+        target.parentFile.mkdirs()
+        target.writeText(VsCodeSnippets.liveTemplatesXml(snippets, "SAC"))
+    }
+}
+
+sourceSets {
+    main {
+        resources.srcDir(liveTemplatesDir)
+    }
+}
+
+tasks.named("processResources") {
+    dependsOn(generateLiveTemplates)
 }
 
 /** Adds the language server, TextMate bundle and hover docs next to the plugin jar. */

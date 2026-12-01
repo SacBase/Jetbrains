@@ -9,7 +9,8 @@ reimplemented, the plugin bundles them at build time.
 
 | Feature | How |
 | --- | --- |
-| Syntax highlighting, brackets, comments, snippets (`.sac`, `.sac-format`, `.sac-config`) | VS Code TextMate grammar via the bundled TextMate plugin |
+| Syntax highlighting, brackets, comments (`.sac`, `.sac-format`, `.sac-config`) | VS Code TextMate grammar via the bundled TextMate plugin |
+| Snippets as Live Templates (`tc` + Tab, `with_gen`, `sac_main`, …; Cmd+J lists them) | generated from the extension's `snippets/sac.code-snippets` at build time |
 | sac2c diagnostics (on save, while typing, or off) | language server |
 | Completion: locals, functions, structs, typedefs, globals, keywords; struct fields after `.`; a module's symbols inside `use M: { … }` / `import M: { … }`; module names after `use` | language server, `sac2c -libstat` for compiled modules |
 | Hover: doc comments, builtin docs, and the type of variables (written, or inferred from literals, constructors and return types) | language server |

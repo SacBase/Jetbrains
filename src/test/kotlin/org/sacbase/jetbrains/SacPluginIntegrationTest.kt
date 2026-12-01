@@ -343,6 +343,21 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         }
     }
 
+    fun testSnippetsExpandAsLiveTemplates() {
+        fixture.addFileToProject("snippets.sac", "int main()\n{\n    x = ;\n    return 0;\n}\n")
+        fixture.configureFromTempProjectFile("snippets.sac")
+        val sacTemplates = com.intellij.codeInsight.template.impl.TemplateSettings.getInstance().templates.filter { it.groupName == "SaC" }
+        println("SaC live templates: ${sacTemplates.map { it.key }}")
+        assertTrue(sacTemplates.map { it.key }.containsAll(listOf("sac_main", "tc", "with_gen", "sac_module")))
+
+        fixture.editor.caretModel.moveToOffset(fixture.editor.document.text.indexOf("x = ") + 4)
+        fixture.type("tc")
+        fixture.performEditorAction(com.intellij.openapi.actionSystem.IdeActions.ACTION_EXPAND_LIVE_TEMPLATE_BY_TAB)
+        com.intellij.codeInsight.template.impl.TemplateManagerImpl.getTemplateState(fixture.editor)?.gotoEnd(false)
+        println("After tc + Tab: ${fixture.editor.document.text.lines()[2]}")
+        assertTrue(fixture.editor.document.text.contains("x = { iv -> expression | iv < shape };"))
+    }
+
     private fun openAndWaitForServer(name: String, text: String) {
         fixture.addFileToProject(name, text)
         fixture.configureFromTempProjectFile(name)
