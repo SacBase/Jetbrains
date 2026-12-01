@@ -20,6 +20,8 @@ import type {
   DocumentRangeFormattingParams,
   DocumentSymbol,
   DocumentSymbolParams,
+  FoldingRange,
+  FoldingRangeParams,
   CompletionItem,
   CompletionParams,
   Hover,
@@ -42,6 +44,7 @@ import { configureFallbacks, provideFallbackDefinition, provideFallbackHover } f
 import { clearModuleCache, type IntelligenceContext, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
+import { provideFoldingRanges } from "./folding";
 import { provideDocumentSymbols } from "./outline";
 import { provideReferences } from "./references";
 
@@ -175,6 +178,7 @@ connection.onInitialize((params) => {
       definitionProvider: true,
       referencesProvider: true,
       documentSymbolProvider: true,
+      foldingRangeProvider: true,
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
       completionProvider: { triggerCharacters: ["."], resolveProvider: false },
@@ -300,6 +304,20 @@ connection.onDocumentSymbol((params: DocumentSymbolParams): DocumentSymbol[] => 
     return provideDocumentSymbols(document);
   } catch (error) {
     connection.console.error(`[outline] provider crashed: ${describeError(error)}`);
+    return [];
+  }
+});
+
+connection.onFoldingRanges((params: FoldingRangeParams): FoldingRange[] => {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    return [];
+  }
+
+  try {
+    return provideFoldingRanges(document);
+  } catch (error) {
+    connection.console.error(`[folding] provider crashed: ${describeError(error)}`);
     return [];
   }
 });

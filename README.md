@@ -18,6 +18,7 @@ reimplemented, the plugin bundles them at build time.
 | Find usages (locals stay within their function) | language server |
 | Reformat Code (with `.sac-format`) | language server, using the VS Code extension's formatter |
 | Structure view, including structs (with fields) and typedefs | language server |
+| Code folding: function and other brace blocks, whole with-loops (`{ … } : genarray(…)`), block and doc comments, runs of `//` comments, `// region` … `// endregion` | language server |
 | Run button next to `main` (compiles, then runs the program); Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
 

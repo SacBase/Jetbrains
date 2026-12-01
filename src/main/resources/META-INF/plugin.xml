@@ -11,6 +11,7 @@
       <li>Hover documentation, go to definition and find usages</li>
       <li>Code formatting (Reformat Code) with <code>.sac-format</code> support</li>
       <li>Structure view</li>
+      <li>Code folding for functions, with-loops and comments</li>
       <li>Compile and run actions (local, WSL or Docker backend)</li>
     </ul>
     The language server is shared with the SaC VS Code extension and requires Node.js 18+.

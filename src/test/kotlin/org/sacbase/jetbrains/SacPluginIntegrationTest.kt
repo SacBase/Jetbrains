@@ -358,6 +358,38 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(fixture.editor.document.text.contains("x = { iv -> expression | iv < shape };"))
     }
 
+    fun testFoldsFunctionsWithLoopsAndComments() {
+        val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
+            "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
+            "    s = \"{ not a block\";\n    return a[1];\n}\n"
+        openAndWaitForServer("fold.sac", text)
+
+        // Ask the IDE's folding builders for .sac files (the LSP one among them), as the editor does.
+        fun regions(): Map<String, String> {
+            val document = fixture.editor.document
+            return com.intellij.lang.folding.LanguageFolding.INSTANCE.allForLanguageOrAny(fixture.file.language).flatMap { builder ->
+                com.intellij.lang.folding.LanguageFolding.buildFoldingDescriptors(builder, fixture.file, document, false).map {
+                    document.getText(it.range) to (it.placeholderText ?: "")
+                }
+            }.toMap()
+        }
+
+        var folds = emptyMap<String, String>()
+        waitUntil("fold regions from the language server") {
+            folds = regions()
+            folds.size >= 4
+        }
+        println("Fold regions: $folds")
+        assertEquals("/** … */", folds["/**\n * Doc comment.\n */"])
+        assertEquals("// first …", folds["// first\n// second"])
+        assertEquals("{…}", folds[text.substring(text.indexOf("{\n    a ="), text.lastIndexOf('}') + 1)])
+        assertEquals(
+            "{ … } : genarray(…)",
+            folds["{\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0)"],
+        )
+        assertEquals("The brace in the string must not open a fold", 4, folds.size)
+    }
+
     private fun openAndWaitForServer(name: String, text: String) {
         fixture.addFileToProject(name, text)
         fixture.configureFromTempProjectFile(name)
