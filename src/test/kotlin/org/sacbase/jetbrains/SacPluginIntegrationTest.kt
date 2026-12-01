@@ -514,6 +514,33 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals(listOf("area", "perimeter"), items.sorted())
     }
 
+    private fun addModulesAAndB() {
+        fixture.addFileToProject("mods/A.sac", "module A;\n\nexport all;\n\n/** From A. */\nint f(int x)\n{\n    return x;\n}\n\nint g(int x)\n{\n    return x;\n}\n")
+        fixture.addFileToProject("mods/B.sac", "module B;\n\nexport all;\n\n/** From B. */\nint f(int x)\n{\n    return x;\n}\n\nint h(int x)\n{\n    return x;\n}\n")
+        fixture.addFileToProject("mods/C.sac", "module C;\n\nimport B: all;\n\nexport all;\n")
+    }
+
+    fun testOverloadsLimitedToImportedModules() {
+        addModulesAAndB()
+        openAndWaitForServer("usea.sac", "use A: all;\n\nint main()\n{\n    return f(1);\n}\n")
+        val hover = hoverText(positionOf("f(1)", 0))
+        println("Hover with use A: $hover")
+        assertTrue(hover, hover.contains("From A.") && !hover.contains("From B."))
+
+        val (client, identifier) = lspIdentifier()
+        val targets = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(identifier, positionOf("f(1)", 0)))
+        }?.left.orEmpty().map { it.uri.substringAfterLast('/') }
+        assertEquals(listOf("A.sac"), targets)
+    }
+
+    fun testOverloadsReachedThroughReexports() {
+        addModulesAAndB()
+        openAndWaitForServer("usec.sac", "use C: all;\n\nint main()\n{\n    return f(1);\n}\n")
+        val hover = hoverText(positionOf("f(1)", 0))
+        assertTrue("C imports and exports B: $hover", hover.contains("From B.") && !hover.contains("From A."))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

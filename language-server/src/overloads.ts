@@ -17,6 +17,7 @@ import { uriToFsPath } from "$util/documentUtils";
 import { maskNonCodeText } from "$util/sourceFile";
 
 import { collectModels, inferExpressionType, type IntelligenceContext, variableTypeResolver } from "./intelligence";
+import { importStatements, moduleIndex, reachableModules } from "./imports";
 import { cleanComment, sacSourceFiles, searchRoots } from "./modules";
 import { discoverStdlibSourceRoots, formatSignature, parseSource, type SacFunction, type SacSourceModel, splitTopLevelCommas } from "./sourceModel";
 import { isCallSite } from "./variables";
@@ -143,7 +144,7 @@ function sourceFile(filePath: string): SourceFile | null {
   }
 }
 
-interface Candidate {
+export interface Candidate {
   fn: SacFunction;
   file: SourceFile;
   doc: string | null;
@@ -188,7 +189,7 @@ export function docCommentBefore(text: string, nameOffset: number): string | nul
   return cleaned.length > 0 && !/^\s*sac2c\s*:/.test(cleaned) ? cleaned : null;
 }
 
-function collectCandidates(context: IntelligenceContext, name: string, module: string | null): Candidate[] {
+export function collectCandidates(context: IntelligenceContext, name: string, module: string | null): Candidate[] {
   const currentText = context.document.getText();
   const currentPath = path.resolve(uriToFsPath(context.document.uri));
   const current: SourceFile = { uri: context.document.uri, filePath: currentPath, text: currentText, model: parseSource(currentText) };
@@ -266,22 +267,19 @@ function formatDoc(doc: string): string {
     .replace(/\n/g, "  \n");
 }
 
-export function provideFunctionHover(context: IntelligenceContext, position: Position): Hover | null {
+/**
+ * Rules out overloads a call cannot reach: by argument count, then by argument types where they
+ * can be inferred. [nameStart] / [nameEnd] are the offsets of the called name.
+ */
+export function filterByCall(
+  context: IntelligenceContext,
+  nameStart: number,
+  nameEnd: number,
+  candidates: Candidate[],
+): { args: string[]; byArity: Candidate[]; byType: Candidate[] } {
   const document = context.document;
-  const symbol = getSymbolAtPosition(document, position);
-  if (!symbol) return null;
   const text = document.getText();
-  const nameStart = document.offsetAt({ line: position.line, character: symbol.start });
-  const nameEnd = document.offsetAt({ line: position.line, character: symbol.end });
-  if (!isCallSite(text, nameEnd)) return null;
-
-  const masked = maskNonCodeText(text);
-  const qualifier = /([A-Za-z_]\w*)\s*::\s*$/.exec(masked.slice(Math.max(0, nameStart - 64), nameStart));
-  const candidates = collectCandidates(context, symbol.name, qualifier ? qualifier[1] : null);
-  if (candidates.length === 0) return null;
-
-  // Rule out overloads the call cannot reach.
-  const args = callArguments(masked, text, nameEnd) ?? [];
+  const args = callArguments(maskNonCodeText(text), text, nameEnd) ?? [];
   const models = collectModels(context);
   const resolve = variableTypeResolver(document, models, nameStart);
   const argumentTypes = args.map((arg) => {
@@ -297,6 +295,32 @@ export function provideFunctionHover(context: IntelligenceContext, position: Pos
       return !argument || !expected || couldMatch(argument, expected, bindings);
     });
   });
+  return { args, byArity, byType };
+}
+
+export function provideFunctionHover(context: IntelligenceContext, position: Position): Hover | null {
+  const document = context.document;
+  const symbol = getSymbolAtPosition(document, position);
+  if (!symbol) return null;
+  const text = document.getText();
+  const nameStart = document.offsetAt({ line: position.line, character: symbol.start });
+  const nameEnd = document.offsetAt({ line: position.line, character: symbol.end });
+  if (!isCallSite(text, nameEnd)) return null;
+
+  const masked = maskNonCodeText(text);
+  const qualifier = /([A-Za-z_]\w*)\s*::\s*$/.exec(masked.slice(Math.max(0, nameStart - 64), nameStart));
+  const found = collectCandidates(context, symbol.name, qualifier ? qualifier[1] : null);
+  if (found.length === 0) return null;
+
+  // Only overloads the file can reach through its imports (and its own); all when none is reachable.
+  const reachable = reachableModules(importStatements(text), symbol.name, moduleIndex(context));
+  const visible = qualifier
+    ? found
+    : found.filter((candidate) => candidate.current || (candidate.file.model.module !== undefined && reachable.has(candidate.file.model.module)));
+  const candidates = visible.length > 0 ? visible : found;
+  const notImported = found.length - candidates.length;
+
+  const { args, byArity, byType } = filterByCall(context, nameStart, nameEnd, candidates);
   const shown = byType.length > 0 ? byType : byArity.length > 0 ? byArity : candidates;
   const ruledOut = candidates.length - shown.length;
 
@@ -332,7 +356,8 @@ export function provideFunctionHover(context: IntelligenceContext, position: Pos
   } else if (byType.length === 0) {
     header.push(`_No overload of \`${symbol.name}\` fits these argument types; showing the ${plural(byArity.length, "overload")} with ${plural(args.length, "argument")}._`, "");
   } else if (ordered.length > 1) {
-    header.push(`**${ordered.length} overloads of \`${symbol.name}\` can match this call**${ruledOut > 0 ? ` (${ruledOut} ruled out)` : ""}`, "");
+    const notes = [ruledOut > 0 ? `${ruledOut} ruled out` : "", notImported > 0 ? `${notImported} not imported` : ""].filter((note) => note);
+    header.push(`**${ordered.length} overloads of \`${symbol.name}\` can match this call**${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`, "");
   }
   return {
     contents: { kind: "markdown", value: [...header, ordered.map(section).join("\n\n---\n\n")].join("\n") },

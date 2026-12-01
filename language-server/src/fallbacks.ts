@@ -21,6 +21,8 @@ import { splitNormalizedLines } from "$util/newlines";
 import { cloneRegex, escapeRegExp } from "$util/regex";
 import { maskNonCodeText } from "$util/sourceFile";
 
+import { importStatements, moduleIndex, moduleOfFile, reachableModules } from "./imports";
+import { searchRoots } from "./modules";
 import { findVariableDefinition, isCallSite } from "./variables";
 import { discoverStdlibSourceRoots, FUNCTION_HEADER_PATTERN, headerParameters, splitTopLevelCommas } from "./sourceModel";
 import * as shim from "./vscodeShim";
@@ -261,24 +263,41 @@ export function provideFallbackDefinition(query: FallbackDefinitionQuery): Defin
   const seen = new Set<string>();
   const projectLocations = [
     ...definitionsInText(query.document.uri, query.document.getText(), symbol.name, kinds),
-    ...findDefinitionsByName(symbol.name, kinds, query.workspaceRoots, query.openDocuments, query.excludedDirNames),
+    ...findDefinitionsByName(symbol.name, kinds, searchRoots(query.workspaceRoots, query.document.uri), query.openDocuments, query.excludedDirNames),
   ].filter((location) => {
     const key = `${location.uri}:${location.range.start.line}:${location.range.start.character}`;
     return !seen.has(key) && seen.add(key) !== undefined;
   });
   const callArity = called ? argumentCount(query.document.getText(), symbolEnd) : null;
-  if (projectLocations.length > 0) {
-    return rankDefinitions(projectLocations, query.document.uri, query.document.getText(), callArity);
+
+  // Functions: prefer definitions the file reaches through its imports (or its own).
+  let reachable: Set<string> | null = null;
+  const reachableOnly = (locations: Location[]): Location[] => {
+    if (!called) return locations;
+    reachable ??= reachableModules(importStatements(query.document.getText()), symbol.name, moduleIndex(query));
+    return locations.filter((location) => {
+      if (location.uri === query.document.uri) return true;
+      const module = moduleOfFile(uriToFsPath(location.uri));
+      return module !== undefined && reachable!.has(module);
+    });
+  };
+  const rank = (locations: Location[]) => rankDefinitions(locations, query.document.uri, query.document.getText(), callArity);
+
+  const reachableProject = reachableOnly(projectLocations);
+  if (reachableProject.length > 0) {
+    return rank(reachableProject);
   }
 
   const stdlibRoots = discoverStdlibSourceRoots(
     [...query.workspaceRoots, path.dirname(uriToFsPath(query.document.uri))],
     query.compilerArgs,
   );
-  if (stdlibRoots.length === 0) {
-    return null;
+  const stdlibLocations = stdlibRoots.length > 0 ? findDefinitionsByName(symbol.name, kinds, stdlibRoots, [], query.excludedDirNames) : [];
+  const reachableStdlib = reachableOnly(stdlibLocations);
+  if (reachableStdlib.length > 0) {
+    return rank(reachableStdlib);
   }
-
-  const stdlibLocations = findDefinitionsByName(symbol.name, kinds, stdlibRoots, [], query.excludedDirNames);
-  return stdlibLocations.length > 0 ? rankDefinitions(stdlibLocations, query.document.uri, query.document.getText(), callArity) : null;
+  // Nothing reachable: everything found, project first.
+  if (projectLocations.length > 0) return rank(projectLocations);
+  return stdlibLocations.length > 0 ? rank(stdlibLocations) : null;
 }
