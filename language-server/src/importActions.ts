@@ -40,12 +40,20 @@ async function moduleExports(context: IntelligenceContext, module: string, index
  */
 export async function unusedImportDiagnostics(context: IntelligenceContext): Promise<Diagnostic[]> {
   const text = context.document.getText();
-  const statements = importStatements(text).filter((statement) => (statement.keyword === "use" || statement.keyword === "import") && statement.module);
+  const all = importStatements(text);
+  // A module that exports everything passes on all it imports, so its imports are used.
+  const exportsEverything = all.some((statement) => (statement.keyword === "export" || statement.keyword === "provide") && !statement.module && statement.all);
+  const statements = all.filter(
+    (statement) => statement.module && (statement.keyword === "use" || (statement.keyword === "import" && !exportsEverything)),
+  );
   if (statements.length === 0) return [];
 
-  const used = usedIdentifiers(text, statements);
+  const used = usedIdentifiers(text, all);
+  // Names in an export / provide list count as used (imported names passed on).
+  all.filter((statement) => (statement.keyword === "export" || statement.keyword === "provide") && !statement.module)
+    .forEach((statement) => statement.symbols.forEach((symbol) => used.add(symbol)));
   let code = maskNonCodeText(text);
-  for (const statement of statements) code = code.slice(0, statement.start) + " ".repeat(statement.end - statement.start) + code.slice(statement.end);
+  for (const statement of all) code = code.slice(0, statement.start) + " ".repeat(statement.end - statement.start) + code.slice(statement.end);
   const index = moduleIndex(context);
   const diagnostics: Diagnostic[] = [];
   const report = (start: number, end: number, message: string, data: UnusedData): void => {

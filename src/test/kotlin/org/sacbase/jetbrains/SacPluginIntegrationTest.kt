@@ -561,6 +561,18 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("an unknown C::name goes to module C", listOf("C.sac:0"), targets("C::nothere"))
     }
 
+    fun testImportsOfAModuleThatExportsAllAreUsed() {
+        addModulesAAndB()
+        openAndWaitForServer("Reexport.sac", "module Reexport;\n\nimport A: all;\nuse B: { h };\n\nexport all;\n")
+        var messages = emptyList<String>()
+        waitUntil("unused import hints") {
+            messages = fixture.doHighlighting(com.intellij.lang.annotation.HighlightSeverity.INFORMATION).mapNotNull { it.description }.filter { it.contains("used") }
+            messages.isNotEmpty()
+        }
+        println("Re-export hints: $messages")
+        assertEquals("import + export all passes A on; use does not pass B on", listOf("Unused use of B"), messages)
+    }
+
     fun testUnusedImportsAndImportQuickFix() {
         addModulesAAndB()
         fixture.addFileToProject("mods/D.sac", "module D;\n\nexport all;\n\nint k(int x)\n{\n    return x;\n}\n")
