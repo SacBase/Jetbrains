@@ -23,6 +23,8 @@ export interface SacFunction {
   parameters: SacParameter[];
   /** Offset of the name in the file. */
   offset: number;
+  /** `external int f(int a);`: declared here, implemented in C. */
+  external?: boolean;
 }
 
 export interface SacStruct {
@@ -120,6 +122,19 @@ export function headerParameters(pattern: RegExp, match: RegExpExecArray): { sta
   return { start: open + 1, end: close };
 }
 
+/**
+ * External function declarations, which end in `;` instead of a body:
+ * `external int, Mooi f(int a);` (with any `#pragma` lines after the `;`).
+ */
+const EXTERNAL_FUNCTION_PATTERN = /^[ \t]*external\s+([^;{}()=#]*?)\s*(?:\b([A-Za-z_]\w*)|\s([+\-*/=<>&|!%^~]+))\s*\(([^;{}]*)\)\s*;/gm;
+
+function parseParameters(params: string): SacParameter[] {
+  return splitTopLevelCommas(params)
+    .filter((param) => param !== "void" && param !== "...")
+    .map(parseParameter)
+    .filter((param): param is SacParameter => param !== null);
+}
+
 /** Parses a whole file. */
 export function parseSource(text: string): SacSourceModel {
   const masked = maskNonCodeText(text);
@@ -155,13 +170,17 @@ export function parseSource(text: string): SacSourceModel {
       continue;
     }
 
-    const params = match[0].slice(parameterSpan.start, parameterSpan.end);
-    const parameters = splitTopLevelCommas(params)
-      .filter((param) => param !== "void" && param !== "...")
-      .map(parseParameter)
-      .filter((param): param is SacParameter => param !== null);
+    const parameters = parseParameters(match[0].slice(parameterSpan.start, parameterSpan.end));
     model.functions.push({ name, returnType: returnType || "void", parameters, offset: nameOffset });
   }
+
+  const externalPattern = cloneRegex(EXTERNAL_FUNCTION_PATTERN);
+  for (let match = externalPattern.exec(masked); match; match = externalPattern.exec(masked)) {
+    const name = match[2] ?? match[3];
+    const nameOffset = match.index + match[0].indexOf(name, match[0].indexOf("external") + 8 + match[1].length);
+    model.functions.push({ name, returnType: match[1].trim() || "void", parameters: parseParameters(match[4]), offset: nameOffset, external: true });
+  }
+  model.functions.sort((a, b) => a.offset - b.offset);
 
   const structPattern = /^[ \t]*struct\s+([A-Za-z_]\w*)\s*\{/gm;
   for (let match = structPattern.exec(masked); match; match = structPattern.exec(masked)) {
@@ -200,7 +219,7 @@ export function parseSource(text: string): SacSourceModel {
 
 /** Signature as written: `int[.] scale(int[.] vec, int factor)`. */
 export function formatSignature(fn: SacFunction): string {
-  return `${fn.returnType} ${fn.name}(${fn.parameters.map((param) => `${param.type} ${param.name}`).join(", ")})`;
+  return `${fn.external ? "external " : ""}${fn.returnType} ${fn.name}(${fn.parameters.map((param) => `${param.type} ${param.name}`).join(", ")})`;
 }
 
 interface CachedModel {

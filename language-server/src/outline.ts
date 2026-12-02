@@ -154,8 +154,12 @@ export function provideDocumentSymbols(document: TextDocument): LspDocumentSymbo
       continue;
     }
     const lineStart = text.lastIndexOf("\n", fn.offset - 1) + 1;
-    const openBrace = masked.indexOf("{", fn.offset);
-    const closeBrace = openBrace >= 0 ? findMatchingBrace(text, openBrace, masked) : fn.offset + fn.name.length;
+    const openBrace = fn.external ? -1 : masked.indexOf("{", fn.offset);
+    const closeBrace = fn.external
+      ? masked.indexOf(";", fn.offset) // a declaration ends at its `;`
+      : openBrace >= 0
+        ? findMatchingBrace(text, openBrace, masked)
+        : fn.offset + fn.name.length;
     all.push({
       name: fn.name,
       detail: formatSignature(fn),

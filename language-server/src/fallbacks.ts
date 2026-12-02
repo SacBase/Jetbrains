@@ -13,18 +13,17 @@ import { pathToFileURL } from "url";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Definition, Hover, Location, Position } from "vscode-languageserver/node";
 
-import { CONTROL_OR_RETURN_HEADER_PATTERN } from "$constants/regex";
 import { provideHoverFallback } from "$extension/fallback/hover-info/hoverProvider";
 import { getSymbolAtPosition } from "$lsp-server/methods/textDocument/navigation/symbol";
 import { uriToFsPath } from "$util/documentUtils";
 import { splitNormalizedLines } from "$util/newlines";
-import { cloneRegex, escapeRegExp } from "$util/regex";
+import { escapeRegExp } from "$util/regex";
 import { maskNonCodeText } from "$util/sourceFile";
 
 import { importStatements, moduleIndex, moduleOfFile, reachableModules } from "./imports";
 import { findModuleDeclarations, searchRoots } from "./modules";
 import { findVariableDefinition, isCallSite } from "./variables";
-import { discoverStdlibSourceRoots, FUNCTION_HEADER_PATTERN, headerParameters, sacSourceFiles, splitTopLevelCommas } from "./sourceModel";
+import { discoverStdlibSourceRoots, parseSource, sacSourceFiles, splitTopLevelCommas } from "./sourceModel";
 import * as shim from "./vscodeShim";
 
 /**
@@ -123,15 +122,8 @@ function definitionsInText(uri: string, text: string, symbolName: string, kinds:
   }
 
   if (kinds.includes("function")) {
-    const pattern = cloneRegex(FUNCTION_HEADER_PATTERN);
-    for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
-      if (!headerParameters(pattern, match)) {
-        continue;
-      }
-      if (match[1] === symbolName && !CONTROL_OR_RETURN_HEADER_PATTERN.test(match[1])) {
-        starts.push(match.index + match[0].indexOf(symbolName));
-      }
-    }
+    // The same functions completion and hover see, `external` declarations included.
+    starts.push(...parseSource(text).functions.filter((fn) => fn.name === symbolName).map((fn) => fn.offset));
   }
 
   return starts.map((start) => ({ uri, range: { start: fileDocument.positionAt(start), end: fileDocument.positionAt(start + symbolName.length) } }));

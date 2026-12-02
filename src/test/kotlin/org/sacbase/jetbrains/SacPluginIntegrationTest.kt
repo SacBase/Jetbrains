@@ -566,6 +566,34 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals(listOf("area", "perimeter"), items.sorted())
     }
 
+    fun testExternalFunctionDeclarationsCompleteHoverAndNavigate() {
+        // `external` declarations end in `;`, not a body; they were left out of completion, hover and go to declaration.
+        fixture.addFileToProject(
+            "ext/Mooi.sac",
+            "class Mooi;\n\nclasstype int;\n\nexport all;\n\n/** Implemented in C. */\nexternal int foo2(int a);\n    #pragma linkname \"c_foo2\"\n\nexternal int, Mooi pair(Mooi m);\n\n" +
+                "Mooi getMooi()\n{\n    return to_Mooi(1);\n}\n",
+        )
+        openAndWaitForServer("ext/main.sac", "use Mooi: all;\n\nint main()\n{\n    x = foo2(1);\n    y = \n    return x;\n}\n")
+        val (client, identifier) = lspIdentifier()
+
+        val items = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, positionOf("y = ", 4)))
+        }?.let { it.left ?: it.right?.items }.orEmpty().associate { it.label to it.detail }
+        println("Completion with externals: ${items.filterKeys { it in setOf("foo2", "pair", "getMooi") }}")
+        assertEquals("external int foo2(int a)", items["foo2"])
+        assertEquals("external int, Mooi pair(Mooi m)", items["pair"])
+        assertTrue(items.containsKey("getMooi"))
+
+        val hover = hoverText(positionOf("foo2(1)", 0))
+        println("Hover external: $hover")
+        assertTrue(hover, hover.contains("external int foo2(int a)") && hover.contains("Implemented in C."))
+
+        val targets = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.definition(org.eclipse.lsp4j.DefinitionParams(identifier, positionOf("foo2(1)", 0)))
+        }?.left.orEmpty().map { it.uri.substringAfterLast('/') + ":" + it.range.start.line }
+        assertEquals(listOf("Mooi.sac:7"), targets)
+    }
+
     private fun addModulesAAndB() {
         fixture.addFileToProject("mods/A.sac", "module A;\n\nexport all;\n\n/** From A. */\nint f(int x)\n{\n    return x;\n}\n\nint g(int x)\n{\n    return x;\n}\n")
         fixture.addFileToProject("mods/B.sac", "module B;\n\nexport all;\n\n/** From B. */\nint f(int x)\n{\n    return x;\n}\n\nint h(int x)\n{\n    return x;\n}\n")
