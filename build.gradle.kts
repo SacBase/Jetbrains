@@ -152,6 +152,65 @@ val generateTextMateBundle = tasks.register("generateTextMateBundle") {
 
         vscodeDir.resolve("language-configuration.json").copyTo(outputDir.resolve("language-configuration.json"))
         vscodeDir.resolve("syntaxes").copyRecursively(outputDir.resolve("syntaxes"))
+        SacGrammarAdditions.apply(outputDir.resolve("syntaxes/sac.tmLanguage.json"))
+    }
+}
+
+/**
+ * Reserved words of the sac2c lexer (src/libsac2c/scanparse/keywords.def) that the vendored VS Code
+ * grammar does not highlight yet. Applied to the bundled copy so the submodule stays untouched;
+ * upstream SacBase/vscode should get the same change in syntaxes/sac.tmLanguage.json.
+ */
+object SacGrammarAdditions {
+    /** Attributes that can start a function definition or declaration (parser.c, handle_function). */
+    private const val FUNCTION_ATTRIBUTES = "inline|noinline|specialize|thread"
+
+    /** Other statement/declaration keywords: with-loops, `local with`, module headers, spawn, ... */
+    private const val EXTRA_KEYWORDS = "with|local|module|builtin|nested|deprecated|spawn|rspawn"
+
+    /** Basic types; the grammar only knew the C ones (C itself covers short, long and unsigned). */
+    private const val GRAMMAR_TYPES = "int|bool|char|float|double|void"
+    private const val ALL_TYPES = "$GRAMMAR_TYPES|byte|ubyte|short|ushort|uint|longlong|ulonglong|long|ulong|floatvec|SACarg"
+
+    /** Every pragma handle_pragmas accepts. */
+    private const val PRAGMAS = "linkobj|linksign|linkwith|linkname|cudalinkname|header|sacarg|effect|ctype|gpumem|" +
+        "gpukernel|nocuda|noinline|copyfun|freefun|refcounting|refcountdots|mutcthreadfun|wlcomp|safe"
+
+    fun apply(grammarFile: File) {
+        var text = grammarFile.readText()
+        // Types appear in several begin/match regexes (types, shaped types, function headers).
+        check(text.contains(GRAMMAR_TYPES)) { "sac.tmLanguage.json no longer lists `$GRAMMAR_TYPES`; update SacGrammarAdditions" }
+        text = text.replace(GRAMMAR_TYPES, ALL_TYPES)
+
+        @Suppress("UNCHECKED_CAST")
+        val grammar = JsonSlurper().parseText(text) as MutableMap<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val repository = grammar["repository"] as MutableMap<String, Any?>
+
+        repository["sac-function-attributes"] = mapOf(
+            "patterns" to listOf(mapOf("name" to "storage.modifier.sac", "match" to "\\b($FUNCTION_ATTRIBUTES)\\b")),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val keywords = (repository["sac-keywords"] as Map<String, Any?>)["patterns"] as MutableList<Any?>
+        keywords += mapOf("name" to "keyword.control.sac", "match" to "\\b($EXTRA_KEYWORDS)\\b")
+
+        @Suppress("UNCHECKED_CAST")
+        val pragma = ((repository["sac-pragmas"] as Map<String, Any?>)["patterns"] as List<MutableMap<String, Any?>>).single()
+        pragma["match"] = "#\\s*pragma\\s+($PRAGMAS)\\b"
+
+        // Include the attributes right before the keywords, both at top level and in the source.sac injection.
+        @Suppress("UNCHECKED_CAST")
+        val injections = grammar["injections"] as Map<String, Map<String, Any?>>
+        @Suppress("UNCHECKED_CAST")
+        val patternLists = listOf(grammar["patterns"], injections.getValue("L:source.sac - comment - string")["patterns"])
+            .map { it as MutableList<Map<String, Any?>> }
+        for (patterns in patternLists) {
+            val index = patterns.indexOfFirst { it["include"] == "#sac-keywords" }
+            check(index >= 0) { "sac.tmLanguage.json pattern list without #sac-keywords" }
+            patterns.add(index, mapOf("include" to "#sac-function-attributes"))
+        }
+
+        grammarFile.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(grammar)))
     }
 }
 

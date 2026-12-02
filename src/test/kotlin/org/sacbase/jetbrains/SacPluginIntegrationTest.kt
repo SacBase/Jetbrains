@@ -67,6 +67,28 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("expected SaC scopes, got $tokenTypes", tokenTypes.any { it.contains("sac") })
     }
 
+    fun testFunctionAttributesAndSacKeywordsAreHighlighted() {
+        val source = "noinline int f() { return with { } : genarray([1], 0)[0]; }\n" +
+            "specialize int g(int[2] a);\ninline ulong h(byte b) { return 0ul; }\n#pragma linkwith \"m\"\n"
+        val file = fixture.addFileToProject("attributes.sac", source).virtualFile
+        val lexer = com.intellij.openapi.fileTypes.SyntaxHighlighterFactory
+            .getSyntaxHighlighter(file.fileType, fixture.project, file)!!.highlightingLexer
+        lexer.start(source)
+        val scopes = mutableMapOf<String, String>()
+        while (lexer.tokenType != null) {
+            scopes.putIfAbsent(source.substring(lexer.tokenStart, lexer.tokenEnd).trim(), lexer.tokenType.toString())
+            lexer.advance()
+        }
+        for (word in listOf("noinline", "specialize", "inline")) {
+            assertTrue("$word: ${scopes[word]}", scopes[word].orEmpty().contains("storage.modifier"))
+        }
+        assertTrue("with: ${scopes["with"]}", scopes["with"].orEmpty().contains("keyword.control"))
+        for (type in listOf("ulong", "byte")) {
+            assertTrue("$type: ${scopes[type]}", scopes[type].orEmpty().contains("storage.type"))
+        }
+        assertTrue("pragma: $scopes", scopes.any { it.key.startsWith("#pragma linkwith") && it.value.contains("pragma") })
+    }
+
     fun testLanguageServerReportsSac2cDiagnostics() {
         // Missing semicolon after `return 0` -> sac2c parse error.
         openAndWaitForServer("broken.sac", "int main()\n{\n    return 0\n}\n")
