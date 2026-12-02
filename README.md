@@ -10,7 +10,7 @@ reimplemented, the plugin bundles them at build time.
 | Feature | How |
 | --- | --- |
 | Syntax highlighting, brackets, comments (`.sac`, `.sac-format`, `.sac-config`) | VS Code TextMate grammar via the bundled TextMate plugin |
-| Snippets as Live Templates (`tc` + Tab, `with_gen`, `sac_main`, …; Cmd+J lists them) | generated from the extension's `snippets/sac.code-snippets` at build time |
+| Snippets as Live Templates (`tc` + Tab, `with_gen`, `with_mod`, `with_fold`, `with_gen_block`, `sac_main`, …; Cmd+J lists them) | generated from the extension's `snippets/sac.code-snippets` at build time, with `snippets/sac-overrides.code-snippets` replacing or adding entries (fixed with-loop generators, not upstream yet) |
 | sac2c diagnostics (on save, while typing, or off) | language server |
 | Completion: locals, functions, structs, typedefs, globals, keywords; struct fields after `.`; a module's symbols inside `use M: { … }` / `import M: { … }`; module names after `use` | language server, `sac2c -libstat` for compiled modules |
 | Primitive functions (`_add_SxS_`, `_sel_VxA_`, …): completion once a word starts with `_` (with the argument shape classes and the builtin docs), and their own color, **Primitive function** in Settings → Editor → Color Scheme → SaC (by default the scheme's *Predefined symbol* color; unknown `_names_` keep the grammar's color) | language server (semantic tokens), list generated from sac2c's `prf.def` / `prf_info.mac` |

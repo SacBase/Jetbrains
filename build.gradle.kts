@@ -277,6 +277,17 @@ object VsCodeSnippets {
         }
     }
 
+    /** [base] with [overrides] applied: same name replaces in place, new names go after their predecessor in [overrides]. */
+    fun merge(base: Map<String, Map<String, Any?>>, overrides: Map<String, Map<String, Any?>>): Map<String, Map<String, Any?>> {
+        val names = base.keys.toMutableList()
+        var previous: String? = null
+        for (name in overrides.keys) {
+            if (name !in names) names.add(previous?.let { names.indexOf(it) + 1 } ?: names.size, name)
+            previous = name
+        }
+        return names.associateWith { overrides[it] ?: base.getValue(it) }
+    }
+
     fun xmlAttr(value: String): String = value
         .replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "&#10;").replace("\t", "&#9;")
 
@@ -338,16 +349,22 @@ val generateLiveTemplates = tasks.register("generateLiveTemplates") {
     group = "sac"
     description = "Converts the VS Code snippets into IntelliJ Live Templates."
     val snippetsFile = sacVscodeDir.resolve("snippets/sac.code-snippets")
+    // Corrected and extra snippets (same format, meant for upstream SacBase/vscode): an entry with
+    // the same name replaces the vendored one, a new one follows the entry before it in this file.
+    val overridesFile = file("snippets/sac-overrides.code-snippets")
     val outputDir = liveTemplatesDir.get().asFile
     inputs.file(snippetsFile)
+    inputs.file(overridesFile)
     outputs.dir(outputDir)
 
     doLast {
         @Suppress("UNCHECKED_CAST")
         val snippets = JsonSlurper().parse(snippetsFile) as Map<String, Map<String, Any?>>
+        @Suppress("UNCHECKED_CAST")
+        val overrides = JsonSlurper().parse(overridesFile) as Map<String, Map<String, Any?>>
         val target = outputDir.resolve("liveTemplates/SaC.xml")
         target.parentFile.mkdirs()
-        target.writeText(VsCodeSnippets.liveTemplatesXml(snippets, "SAC"))
+        target.writeText(VsCodeSnippets.liveTemplatesXml(VsCodeSnippets.merge(snippets, overrides), "SAC"))
     }
 }
 

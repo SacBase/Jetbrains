@@ -388,6 +388,28 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(fixture.editor.document.text.contains("x = { iv -> expression | iv < shape };"))
     }
 
+    /** The with-loop templates (fixed and added in snippets/sac-overrides.code-snippets) expand to valid generators. */
+    fun testWithLoopLiveTemplates() {
+        val expected = mapOf(
+            "with_gen" to "x = with {\n    (0 * shp <= iv < shp) : expression;\n} : genarray(shp, 0);",
+            "with_gen_block" to "x = with {\n    (0 * shp <= iv < shp step [1] width [1]) {\n        x = expression;\n    } : x;\n} : genarray(shp, 0);",
+            "with_mod" to "x = with {\n    (0 * shp <= iv < shp) : new_value;\n} : modarray(original_array);",
+            "with_fold" to "x = with {\n    (0 * shp <= iv < shp) : expression;\n} : fold(+, 0);",
+        )
+        for ((key, text) in expected) {
+            fixture.addFileToProject("$key.sac", "int main()\n{\n    x = ;\n    return 0;\n}\n")
+            fixture.configureFromTempProjectFile("$key.sac")
+            fixture.editor.caretModel.moveToOffset(fixture.editor.document.text.indexOf("x = ") + 4)
+            fixture.type(key)
+            fixture.performEditorAction(com.intellij.openapi.actionSystem.IdeActions.ACTION_EXPAND_LIVE_TEMPLATE_BY_TAB)
+            com.intellij.codeInsight.template.impl.TemplateManagerImpl.getTemplateState(fixture.editor)?.gotoEnd(false)
+            val document = fixture.editor.document.text
+            println("After $key + Tab:\n$document")
+            // Continuation lines get the indentation of the line the template was expanded on.
+            assertTrue("$key expanded to:\n$document", document.contains(text.replace("\n", "\n    ")))
+        }
+    }
+
     fun testStructureViewNestsInnerStructs() {
         openAndWaitForServer(
             "nested.sac",

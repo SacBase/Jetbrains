@@ -1,0 +1,40 @@
+{
+  "With-Loop (genarray)": {
+    "prefix": "with_gen",
+    "body": [
+      "with {",
+      "    (${1:0 * shp} <= ${2:iv} < ${3:shp}) : ${4:expression};",
+      "} : genarray(${3:shp}, ${5:0});"
+    ],
+    "description": "Standard with-loop for creating new arrays."
+  },
+  "With-Loop (genarray, block body, step/width)": {
+    "prefix": "with_gen_block",
+    "body": [
+      "with {",
+      "    (${1:0 * shp} <= ${2:iv} < ${3:shp} step ${4:[1]} width ${5:[1]}) {",
+      "        ${6:x} = ${7:expression};",
+      "    } : ${6:x};",
+      "} : genarray(${3:shp}, ${8:0});"
+    ],
+    "description": "With-loop for creating new arrays, with a block body and a step/width grid."
+  },
+  "With-Loop (modarray)": {
+    "prefix": "with_mod",
+    "body": [
+      "with {",
+      "    (${1:0 * shp} <= ${2:iv} < ${3:shp}) : ${4:new_value};",
+      "} : modarray(${5:original_array});"
+    ],
+    "description": "With-loop for modifying an existing array."
+  },
+  "With-Loop (fold)": {
+    "prefix": "with_fold",
+    "body": [
+      "with {",
+      "    (${1:0 * shp} <= ${2:iv} < ${3:shp}) : ${4:expression};",
+      "} : fold(${5:+}, ${6:0});"
+    ],
+    "description": "With-loop that folds the values with an operator and its neutral element."
+  }
+}
