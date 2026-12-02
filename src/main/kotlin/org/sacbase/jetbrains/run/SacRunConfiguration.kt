@@ -90,10 +90,6 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
         if (!source.name.endsWith(".${SacPlugin.SAC_EXTENSION}", ignoreCase = true)) {
             throw RuntimeConfigurationError("${source.name} is not a .sac file")
         }
-        val libraryKind = libraryKind(source)
-        if (libraryKind != null) {
-            throw RuntimeConfigurationError("${source.name} is a $libraryKind, so it can't be run. Build it with the hammer next to `$libraryKind`.")
-        }
     }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {

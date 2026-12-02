@@ -961,17 +961,15 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals(0, output.exitCode)
         assertTrue("library goes to host/ next to the source", java.io.File(moduleFile.parentFile, "host").isDirectory)
 
-        // A run configuration for a module (or class) is rejected: there is no program to run.
+        // A build-only configuration for a module (or class) is valid: no error, Run and Debug are just hidden.
         val runModule = org.sacbase.jetbrains.run.SacRunConfigurationType.getInstance()
             .createTemplateConfiguration(fixture.project) as org.sacbase.jetbrains.run.SacRunConfiguration
         runModule.sourceFile = moduleFile.path
-        val moduleError = runCatching { runModule.checkConfiguration() }.exceptionOrNull()
-        assertTrue("$moduleError", moduleError is com.intellij.execution.configurations.RuntimeConfigurationError)
-        assertEquals("Lib.sac is a module, so it can't be run. Build it with the hammer next to `module`.", moduleError?.message)
+        runModule.checkConfiguration()
         val classFile = java.io.File(fixture.addFileToProject("modules/Counter.sac", "class Counter;\n\nclasstype int;\n").virtualFile.path)
         runModule.sourceFile = classFile.path
-        val classError = runCatching { runModule.checkConfiguration() }.exceptionOrNull()
-        assertEquals("Counter.sac is a class, so it can't be run. Build it with the hammer next to `class`.", classError?.message)
+        runModule.checkConfiguration()
+        assertNull(com.intellij.execution.runners.ProgramRunner.getRunner(com.intellij.execution.executors.DefaultRunExecutor.EXECUTOR_ID, runModule))
 
         val program = fixture.addFileToProject("modules/uselib.sac", "// -noprelude\nuse Lib: all;\n\nint main()\n{\n    return one();\n}\n").virtualFile
         val programOutput = com.intellij.execution.process.CapturingProcessHandler(
@@ -1032,6 +1030,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
             .createTemplateConfiguration(fixture.project) as org.sacbase.jetbrains.run.SacRunConfiguration
         configuration.sourceFile = source.path
         assertTrue(configuration.buildsLibrary())
+        configuration.checkConfiguration() // no red cross on a build-only configuration
 
         val commandLine = org.sacbase.jetbrains.run.SacBuild.commandLine(configuration)
         assertFalse("no -o for a class: ${commandLine.parametersList.list}", "-o" in commandLine.parametersList.list)
