@@ -31,6 +31,7 @@ import {
 import { searchRoots } from "./modules";
 import { providePragmaCompletion } from "./pragmas";
 import { primitiveCompletionItems } from "./primitives";
+import { BASIC_TYPES, isTypePosition, typeCompletionItems, type UserType, userTypes } from "./userTypes";
 import { type Introduction, listLocals, resolveVariable } from "./variables";
 
 export interface IntelligenceContext {
@@ -57,8 +58,6 @@ const KEYWORDS = [
   "struct", "external", "inline", "specialize", "true", "false", "void",
 ];
 
-const BASIC_TYPES = ["int", "double", "float", "bool", "char", "byte", "short", "long", "longlong", "ubyte", "ushort", "uint", "ulong", "ulonglong"];
-
 // ---------------------------------------------------------------------------------------------
 // Models: current document, workspace, stdlib sources
 // ---------------------------------------------------------------------------------------------
@@ -79,6 +78,11 @@ export function collectModels(context: IntelligenceContext): Models {
   );
   const stdlib = modelsUnder(stdlibRoots, context.excludedDirNames, new Map());
   return { current, project, stdlib };
+}
+
+/** Types the current file can name: its own class and typedefs, and those of the modules it uses. */
+export function visibleUserTypes(models: Models): UserType[] {
+  return userTypes(models.current, [...models.project, ...models.stdlib]);
 }
 
 function allModels(models: Models): SacSourceModel[] {
@@ -348,7 +352,9 @@ function functionItems(functions: SacFunction[], source: string): CompletionItem
 }
 
 function modelItems(model: SacSourceModel, source: string): CompletionItem[] {
+  const classItems = model.isClass && model.module ? [{ label: model.module, kind: CompletionItemKind.Class, detail: `class ${model.module}` }] : [];
   return [
+    ...classItems,
     ...functionItems(model.functions, source),
     ...model.structs.map((struct) => ({ label: struct.name, kind: CompletionItemKind.Struct, detail: `struct ${struct.name}` })),
     ...model.typedefs.map((typedef) => ({ label: typedef.name, kind: CompletionItemKind.TypeParameter, detail: `typedef ${typedef.definition}`.trim() })),
@@ -430,6 +436,11 @@ export async function provideCompletion(context: IntelligenceContext, position: 
   if (pragmaItems !== null) {
     return pragmaItems;
   }
+  // 0c. Return and parameter types of a function header: user types first, then basic types.
+  if (isTypePosition(masked, offset)) {
+    return typeCompletionItems(visibleUserTypes(models));
+  }
+
   const isPragmaTrigger = triggerCharacter !== undefined && PRAGMA_TRIGGER_CHARACTERS.includes(triggerCharacter);
   if (isPragmaTrigger) {
     return [];

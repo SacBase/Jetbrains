@@ -176,6 +176,9 @@ object SacGrammarAdditions {
     private const val PRAGMAS = "linkobj|linksign|linkwith|linkname|cudalinkname|header|sacarg|effect|ctype|gpumem|" +
         "gpukernel|nocuda|noinline|copyfun|freefun|refcounting|refcountdots|mutcthreadfun|wlcomp|safe"
 
+    /** Begin/end rules that can span a comment: function headers, import lists and shape calls. */
+    private val RULES_SPANNING_COMMENTS = listOf("sac-functions", "sac-module-imports", "sac-shape-function-calls")
+
     fun apply(grammarFile: File) {
         var text = grammarFile.readText()
         // Types appear in several begin/match regexes (types, shaped types, function headers).
@@ -186,6 +189,50 @@ object SacGrammarAdditions {
         val grammar = JsonSlurper().parseText(text) as MutableMap<String, Any?>
         @Suppress("UNCHECKED_CAST")
         val repository = grammar["repository"] as MutableMap<String, Any?>
+
+        // The function-header rules run from the return type to `{` and only match shapes and the name
+        // inside, so a comment after the parameters (`int f(int a) // note`) was not a comment.
+        repository["sac-comments"] = mapOf(
+            "patterns" to listOf(
+                mapOf(
+                    "name" to "comment.block.sac",
+                    "begin" to "/\\*",
+                    "beginCaptures" to mapOf("0" to mapOf("name" to "punctuation.definition.comment.begin.sac")),
+                    "end" to "\\*/",
+                    "endCaptures" to mapOf("0" to mapOf("name" to "punctuation.definition.comment.end.sac")),
+                    // One token per word, so hover and brace highlights cover a word, not the whole comment.
+                    "patterns" to listOf(mapOf("name" to "comment.word.sac", "match" to "(?:[^\\s*]|\\*(?!/))+")),
+                ),
+                mapOf("name" to "comment.line.double-slash.sac", "match" to "//.*$"),
+            ),
+        )
+        for (ruleName in RULES_SPANNING_COMMENTS) {
+            @Suppress("UNCHECKED_CAST")
+            val rules = (repository.getValue(ruleName) as Map<String, Any?>)["patterns"] as List<MutableMap<String, Any?>>
+            for (rule in rules.filter { it.containsKey("begin") }) {
+                @Suppress("UNCHECKED_CAST")
+                val patterns = (rule["patterns"] as List<Any?>?).orEmpty()
+                rule["patterns"] = listOf(mapOf("include" to "#sac-comments")) + patterns
+            }
+        }
+
+        // Without these, the text between the header's matches is one token (`(Mooi m, `), and the TextMate brace
+        // matcher, which takes any token that starts with `(` or ends with `)` as a brace, highlighted it whole.
+        // Splitting identifiers into tokens of their own also keeps hover and brace highlights to one word.
+        repository["sac-header-punctuation"] = mapOf(
+            "patterns" to listOf(
+                mapOf("name" to "punctuation.section.parens.begin.bracket.round.sac", "match" to "\\("),
+                mapOf("name" to "punctuation.section.parens.end.bracket.round.sac", "match" to "\\)"),
+                mapOf("name" to "punctuation.separator.delimiter.sac", "match" to ","),
+                mapOf("name" to "meta.identifier.sac", "match" to "[A-Za-z_]\\w*"),
+            ),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val headerRules = (repository.getValue("sac-functions") as Map<String, Any?>)["patterns"] as List<MutableMap<String, Any?>>
+        for (rule in headerRules.filter { it.containsKey("begin") }) {
+            @Suppress("UNCHECKED_CAST")
+            rule["patterns"] = (rule["patterns"] as List<Any?>?).orEmpty() + mapOf("include" to "#sac-header-punctuation")
+        }
 
         repository["sac-function-attributes"] = mapOf(
             "patterns" to listOf(mapOf("name" to "storage.modifier.sac", "match" to "\\b($FUNCTION_ATTRIBUTES)\\b")),

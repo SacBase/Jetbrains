@@ -58,7 +58,8 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
             ): Boolean = SacPlugin.isSacFile(file) && SacSettings.getInstance().state.formatEnabled
         }
 
-        // The server only sends tokens for primitive function calls (`_add_SxS_`), as `function` + `defaultLibrary`.
+        // The server sends tokens for primitive function calls (`_add_SxS_`), as `function` + `defaultLibrary`,
+        // and for user types (classes and typedefs), as `type`.
         override val semanticTokensCustomizer: LspSemanticTokensCustomizer = object : LspSemanticTokensSupport() {
             override fun getTextAttributesKey(tokenType: String, modifiers: List<String>): TextAttributesKey? {
                 val isFunction = tokenType == SemanticTokenTypes.Function
@@ -66,6 +67,10 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
                 val isPrimitiveFunction = isFunction && isFromDefaultLibrary
                 if (isPrimitiveFunction) {
                     return SacHighlighting.PRIMITIVE_FUNCTION
+                }
+                val isUserType = tokenType == SemanticTokenTypes.Type
+                if (isUserType) {
+                    return SacHighlighting.USER_TYPE
                 }
                 return super.getTextAttributesKey(tokenType, modifiers)
             }

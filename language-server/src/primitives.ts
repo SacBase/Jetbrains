@@ -6,17 +6,16 @@
  * `_`, so they do not crowd ordinary completion. The documentation is the builtin hover doc of the
  * prf's family (`_add_SxS_` -> docs/builtins/_add_.md).
  *
- * Calls of known prfs are reported as semantic tokens of type `function` with the
- * `defaultLibrary` modifier, which the plugin colors as "Primitive function".
+ * Calls of known prfs become semantic tokens of type `function` with the `defaultLibrary`
+ * modifier (semanticTokens.ts), which the plugin colors as "Primitive function".
  */
-import type { TextDocument } from "vscode-languageserver-textdocument";
-import type { CompletionItem, SemanticTokens, SemanticTokensLegend } from "vscode-languageserver/node";
-import { CompletionItemKind, MarkupKind, SemanticTokenModifiers, SemanticTokensBuilder, SemanticTokenTypes } from "vscode-languageserver/node";
+import type { CompletionItem } from "vscode-languageserver/node";
+import { CompletionItemKind, MarkupKind } from "vscode-languageserver/node";
 
 import { resolveHoverDocumentation } from "$lsp-server/methods/textDocument/hover/hoverDocs";
-import { maskNonCodeText } from "$util/sourceFile";
 
 import { PRIMITIVES } from "./primitives.generated";
+import type { TokenSpan } from "./userTypes";
 
 /** S = scalar, V = vector, A = array. */
 export type ShapeClass = "S" | "V" | "A";
@@ -80,27 +79,13 @@ export function primitiveCompletionItems(extensionInstallRoot: string): Completi
 // Semantic tokens
 // ---------------------------------------------------------------------------------------------
 
-export const PRIMITIVE_TOKENS_LEGEND: SemanticTokensLegend = {
-  tokenTypes: [SemanticTokenTypes.function],
-  tokenModifiers: [SemanticTokenModifiers.defaultLibrary],
-};
-
-const FUNCTION_TOKEN_TYPE = 0;
-const DEFAULT_LIBRARY_MODIFIER_BITS = 1 << 0;
 const PRIMITIVE_NAMES = new Set(PRIMITIVES.map((primitive) => primitive.name));
-/** `_name_` followed by `(`, outside comments and strings. */
+/** `_name_` followed by `(`. */
 const PRIMITIVE_CALL = /(?<![\w$])_\w+_(?=\s*\()/g;
 
-export function primitiveSemanticTokens(document: TextDocument): SemanticTokens {
-  const builder = new SemanticTokensBuilder();
-  const masked = maskNonCodeText(document.getText());
-  for (const match of masked.matchAll(PRIMITIVE_CALL)) {
-    const isKnownPrimitive = PRIMITIVE_NAMES.has(match[0]);
-    if (!isKnownPrimitive) {
-      continue;
-    }
-    const start = document.positionAt(match.index);
-    builder.push(start.line, start.character, match[0].length, FUNCTION_TOKEN_TYPE, DEFAULT_LIBRARY_MODIFIER_BITS);
-  }
-  return builder.build();
+/** Calls of known prfs in code (`masked` is the text with comments and strings blanked out). */
+export function primitiveCallSpans(masked: string): TokenSpan[] {
+  return [...masked.matchAll(PRIMITIVE_CALL)]
+    .filter((match) => PRIMITIVE_NAMES.has(match[0]))
+    .map((match) => ({ offset: match.index, length: match[0].length }));
 }

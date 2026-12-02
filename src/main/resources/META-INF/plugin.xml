@@ -10,6 +10,7 @@
       <li>Compiler diagnostics from <code>sac2c</code> as you save or type</li>
       <li>Hover documentation, go to definition and find usages</li>
       <li>Completion and a separate color for sac2c primitive functions (<code>_add_SxS_</code>, …)</li>
+      <li>Completion of classes, typedefs and basic types in function headers, and a color of their own for classes and typedefs</li>
       <li>Code formatting (Reformat Code) with <code>.sac-format</code> support</li>
       <li>Structure view</li>
       <li>Code folding for functions, with-loops and comments</li>
@@ -34,6 +35,8 @@
         <platform.lsp.integrationProvider implementation="org.sacbase.jetbrains.lsp.SacLspIntegrationProvider"/>
         <fileIconProvider implementation="org.sacbase.jetbrains.SacFileIconProvider"/>
         <colorSettingsPage implementation="org.sacbase.jetbrains.highlighting.SacColorSettingsPage"/>
+        <additionalTextAttributes scheme="Default" file="colorSchemes/SacDefault.xml"/>
+        <additionalTextAttributes scheme="Darcula" file="colorSchemes/SacDarcula.xml"/>
         <!-- .sac files are TextMate files; their PSI language is "textmate". -->
         <codeInsight.lineMarkerProvider language="textmate" implementationClass="org.sacbase.jetbrains.run.SacMainLineMarkerProvider"/>
         <configurationType implementation="org.sacbase.jetbrains.run.SacRunConfigurationType"/>

@@ -52,6 +52,8 @@ export interface SacModuleUse {
 
 export interface SacSourceModel {
   module?: string;
+  /** `class X;` rather than `module X;`: the file also defines the type X. */
+  isClass: boolean;
   functions: SacFunction[];
   structs: SacStruct[];
   typedefs: SacTypedef[];
@@ -121,11 +123,12 @@ export function headerParameters(pattern: RegExp, match: RegExpExecArray): { sta
 /** Parses a whole file. */
 export function parseSource(text: string): SacSourceModel {
   const masked = maskNonCodeText(text);
-  const model: SacSourceModel = { functions: [], structs: [], typedefs: [], objects: [], uses: [] };
+  const model: SacSourceModel = { isClass: false, functions: [], structs: [], typedefs: [], objects: [], uses: [] };
 
-  const moduleMatch = /^\s*(?:module|class)\s+([A-Za-z_]\w*)\s*;/m.exec(masked);
+  const moduleMatch = /^\s*(module|class)\s+([A-Za-z_]\w*)\s*;/m.exec(masked);
   if (moduleMatch) {
-    model.module = moduleMatch[1];
+    model.isClass = moduleMatch[1] === "class";
+    model.module = moduleMatch[2];
   }
 
   const functionPattern = cloneRegex(FUNCTION_HEADER_PATTERN);

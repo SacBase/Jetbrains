@@ -12,4 +12,12 @@ object SacHighlighting {
     @JvmField
     val PRIMITIVE_FUNCTION: TextAttributesKey =
         TextAttributesKey.createTextAttributesKey("SAC_PRIMITIVE_FUNCTION", DefaultLanguageHighlighterColors.PREDEFINED_SYMBOL)
+
+    /**
+     * Classes and typedefs of the file and of the modules it uses (`Mooi` after `class Mooi;`).
+     * Purple in the bundled Light and Dark schemes (colorSchemes/), else the scheme's "Class name".
+     */
+    @JvmField
+    val USER_TYPE: TextAttributesKey =
+        TextAttributesKey.createTextAttributesKey("SAC_USER_TYPE", DefaultLanguageHighlighterColors.CLASS_NAME)
 }

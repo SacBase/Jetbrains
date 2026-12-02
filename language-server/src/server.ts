@@ -51,7 +51,17 @@ import { uriToFsPath } from "$util/documentUtils";
 import { createDiagnosticsWorkflow, type DiagnosticsDepth, readDiagnosticsDepth } from "./diagnostics";
 import { configureFallbacks, type FallbackDefinitionQuery, provideFallbackDefinition, provideFallbackHover, reachableDefinitions } from "./fallbacks";
 import { importStatements } from "./imports";
-import { allModuleSymbols, clearModuleCache, type IntelligenceContext, PRAGMA_TRIGGER_CHARACTERS, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
+import {
+  allModuleSymbols,
+  clearModuleCache,
+  collectModels,
+  type IntelligenceContext,
+  PRAGMA_TRIGGER_CHARACTERS,
+  prewarm,
+  provideCompletion,
+  provideVariableHover,
+  visibleUserTypes,
+} from "./intelligence";
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideFoldingRanges } from "./folding";
@@ -60,8 +70,8 @@ import { provideCodeLenses } from "./lenses";
 import { findModuleDeclarations, type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
 import { provideFunctionHover } from "./overloads";
-import { PRIMITIVE_TOKENS_LEGEND, primitiveSemanticTokens } from "./primitives";
 import { provideReferences } from "./references";
+import { provideSemanticTokens, TOKENS_LEGEND } from "./semanticTokens";
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -269,8 +279,8 @@ connection.onInitialize((params) => {
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
       completionProvider: { triggerCharacters: [".", ":", ...PRAGMA_TRIGGER_CHARACTERS], resolveProvider: false },
-      // Only primitive function calls (`_add_SxS_`); the TextMate grammar colors everything else.
-      semanticTokensProvider: { legend: PRIMITIVE_TOKENS_LEGEND, full: true },
+      // Primitive function calls (`_add_SxS_`) and user types; the TextMate grammar colors everything else.
+      semanticTokensProvider: { legend: TOKENS_LEGEND, full: true },
     },
     serverInfo: { name: "sac-language-server" },
   };
@@ -482,7 +492,8 @@ connection.languages.semanticTokens.on((params: SemanticTokensParams): SemanticT
   }
 
   try {
-    return primitiveSemanticTokens(document);
+    const userTypes = visibleUserTypes(collectModels(intelligenceContext(document)));
+    return provideSemanticTokens(document, userTypes);
   } catch (error) {
     connection.console.error(`[semanticTokens] provider crashed: ${describeError(error)}`);
     return { data: [] };

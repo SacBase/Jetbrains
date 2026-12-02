@@ -789,6 +789,60 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         )
     }
 
+    fun testCommentsAfterFunctionHeadersAreComments() {
+        val source = "class Mooi;\n\nclasstype int;\n\nexport all;\n\n" +
+            "int, Mooi checkMooi(Mooi mooi, int a) /* | (a > 4)*/\n{\n    return (a, mooi);\n}\n\n" +
+            "int, Mooi  checkMooi(int a) // | (a > 3)\n{\n    return (a, mooi);\n}\n"
+        val file = fixture.addFileToProject("comments.sac", source).virtualFile
+        val lexer = com.intellij.openapi.fileTypes.SyntaxHighlighterFactory
+            .getSyntaxHighlighter(file.fileType, fixture.project, file)!!.highlightingLexer
+        lexer.start(source)
+        val scopesByOffset = mutableMapOf<Int, String>()
+        val tokenTexts = mutableListOf<String>()
+        while (lexer.tokenType != null) {
+            tokenTexts += source.substring(lexer.tokenStart, lexer.tokenEnd)
+            for (offset in lexer.tokenStart until lexer.tokenEnd) {
+                scopesByOffset[offset] = lexer.tokenType.toString()
+            }
+            lexer.advance()
+        }
+        for (comment in listOf("/* | (a > 4)*/", "// | (a > 3)")) {
+            val start = source.indexOf(comment)
+            val scopes = (start until start + comment.length).map { scopesByOffset[it].orEmpty() }.toSet()
+            assertTrue("$comment: $scopes", scopes.all { it.contains("comment") })
+        }
+        // The brace matcher takes a token starting with `(` or ending with `)` as a brace and highlights it whole.
+        val headerBraceTokens = tokenTexts.filter { it.trim().startsWith("(") || it.trim().endsWith(")") }.take(2)
+        assertEquals("header parentheses are tokens of their own: $tokenTexts", listOf("(", ")"), headerBraceTokens)
+    }
+
+    fun testTypesCompleteInFunctionHeadersAndGetTheirOwnColor() {
+        openAndWaitForServer("types.sac", "class Mooi;\n\nclasstype int;\n\nexport all;\n\nint, Mooi foo(M\n")
+        val (client, identifier) = lspIdentifier()
+
+        fun completionAt(position: org.eclipse.lsp4j.Position) = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, position))
+        }?.let { it.left ?: it.right?.items }.orEmpty().sortedBy { it.sortText ?: it.label }.map { it.label }
+        var afterM = emptyList<String>()
+        waitUntil("type completion") {
+            afterM = completionAt(positionOf("foo(M", 5))
+            afterM.isNotEmpty()
+        }
+        assertEquals("the class first: $afterM", "Mooi", afterM.firstOrNull())
+        assertEquals("then the basic types, int first: $afterM", "int", afterM.getOrNull(1))
+        assertFalse("only types in a parameter type: $afterM", afterM.contains("foo") || afterM.contains("return"))
+        val afterParen = completionAt(positionOf("foo(M", 4))
+        assertEquals(afterM, afterParen)
+
+        val tokens = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.semanticTokensFull(org.eclipse.lsp4j.SemanticTokensParams(identifier))
+        }!!.data
+        assertEquals("Mooi in `class Mooi;` and in the return types", listOf(0, 6, 4, 1, 0, 6, 5, 4, 1, 0), tokens)
+
+        val customizer = org.sacbase.jetbrains.lsp.SacLspClientDescriptor(fixture.project).lspCustomization.semanticTokensCustomizer as com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
+        assertEquals(org.sacbase.jetbrains.highlighting.SacHighlighting.USER_TYPE, customizer.getTextAttributesKey("type", emptyList()))
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +
