@@ -635,6 +635,13 @@ documents.onDidSave((event) => {
     // Check right away instead of waiting for the typing pause; skipped if this text was just checked.
     diagnosticsWorkflow.cancelScheduled(event.document.uri);
     runSafely(diagnosticsWorkflow.validateDocument(event.document), `save document validate (${event.document.uri})`);
+    // Files using a saved module are checked again (and the module rebuilt first); the others
+    // are skipped, as their text and used modules did not change.
+    for (const other of documents.all()) {
+      if (other.uri !== event.document.uri) {
+        runSafely(diagnosticsWorkflow.validateDocument(other), `dependent document validate (${other.uri})`);
+      }
+    }
   }
 });
 

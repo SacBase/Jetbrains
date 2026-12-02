@@ -1077,6 +1077,34 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("program rebuilt", program.lastModified() > past)
     }
 
+    fun testDiagnosticsRebuildAnOutdatedModuleBeforeChecking() {
+        // A class built once, then given more functions (one `external`) without building it again:
+        // sac2c reads the old library, so a check reported them as "not defined anywhere".
+        val header = "// sac2c: -noprelude\nclass Mooi;\n\nclasstype int;\n\nexport all;\n\n"
+        val getMooi = "Mooi getMooi()\n{\n    return to_Mooi(1);\n}\n"
+        val module = java.io.File(fixture.addFileToProject("stale/Mooi.sac", header + getMooi).virtualFile.path)
+        val build = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.compiler.Sac2cCommands.compile(module)).runProcess(180_000)
+        assertEquals("module builds: ${build.stdout}${build.stderr}", 0, build.exitCode)
+        val libraries = listOf("host", "tree").flatMap { java.io.File(module.parentFile, it).walk().filter { file -> file.isFile }.toList() }
+        val past = System.currentTimeMillis() - 120_000
+        libraries.forEach { it.setLastModified(past) }
+        module.writeText(header + "external int foo(int a);\n\n" + getMooi + "\nMooi raiseMooi(Mooi mooi)\n{\n    return to_Mooi(_add_SxS_(from_Mooi(mooi), 10));\n}\n")
+
+        // `nope` really is undefined: its error shows the check ran.
+        openAndWaitForServer(
+            "stale/main.sac",
+            "// sac2c: -noprelude\nuse Mooi: all;\n\nint main()\n{\n    mooi = raiseMooi(getMooi());\n    x = foo(1);\n    return nope(x);\n}\n",
+        )
+        var errors = emptyList<String>()
+        waitUntil("sac2c diagnostics", timeoutMs = 180_000) {
+            errors = fixture.doHighlighting().filter { it.severity.name == "ERROR" }.mapNotNull { it.description }
+            errors.any { it.contains("'nope'") }
+        }
+        println("Diagnostics with an outdated module: $errors")
+        assertFalse("functions added to the module are found: $errors", errors.any { it.contains("'raiseMooi'") || it.contains("'foo'") })
+        assertTrue("library rebuilt", libraries.any { it.lastModified() > past })
+    }
+
     fun testClassRunConfigurationBuildsLibraryAndCannotRun() {
         val text = "// sac2c: -noprelude\nclass Mooi;\n\nclasstype int;\n\nexport all;\n\nMooi make()\n{\n    return to_Mooi(1);\n}\n"
         val source = fixture.addFileToProject("play/Mooi.sac", text).virtualFile

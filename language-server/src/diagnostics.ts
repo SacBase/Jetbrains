@@ -13,6 +13,10 @@
  *     right after the while-typing check).
  *   - Whether a compiler rejects the `-cti-*` messaging flags is remembered, so it is not run
  *     twice on every check.
+ *   - The file's own sac2c flags (`// sac2c: -check sp` above `main`) are passed as Build passes
+ *     them, so used modules are loaded in the same library variant that Build loads.
+ *   - Outdated libraries of used modules next to the file are rebuilt first (see moduleBuilds.ts):
+ *     sac2c reads a used module's compiled library, not its source.
  */
 import { type ChildProcess, spawn } from "child_process";
 import { createHash } from "crypto";
@@ -21,7 +25,7 @@ import * as os from "os";
 import * as path from "path";
 
 import type { TextDocument } from "vscode-languageserver-textdocument";
-import type { Connection, Diagnostic, TextDocuments } from "vscode-languageserver/node";
+import { type Connection, type Diagnostic, DiagnosticSeverity, type TextDocuments } from "vscode-languageserver/node";
 
 import type { SacSettings } from "$extension/settings";
 import { groupDiagnostics, parseCompilerOutput, presentDiagnostics } from "$lsp-server/methods/textDocument/diagnostics/adapter";
@@ -29,6 +33,9 @@ import { buildDiagnosticWithRange } from "$lsp-server/methods/textDocument/diagn
 import { buildRelatedInformation } from "$lsp-server/methods/textDocument/diagnostics/relatedInfo";
 import { createInvocation, isLikelyMessagingFlagFailure, resolveSac2cPath } from "$sac2c/invoke";
 import { collectSacFiles, createDocumentFromFile, isFileDocument, normalizePathForCompare, uriToFsPath } from "$util/documentUtils";
+
+import { createModuleBuilder, localModulesStamp, type ModuleBuildFailure } from "./moduleBuilds";
+import { sourceFlagsForCheck } from "./sourceFlags";
 
 /** How far sac2c compiles for diagnostics. */
 export type DiagnosticsDepth = "typecheck" | "full";
@@ -62,7 +69,10 @@ export interface DiagnosticsWorkflow {
 interface RunResult {
   stdout: string;
   stderr: string;
+  /** Killed by a newer check of the same document. */
   killed: boolean;
+  /** The signal sac2c died of by itself (a compiler crash), or null. */
+  crashSignal: NodeJS.Signals | null;
 }
 
 interface Invocation {
@@ -108,6 +118,17 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** A warning on `use Name` when Name.sac changed but could not be rebuilt, so sac2c checks against its old library. */
+function moduleFailureDiagnostic(document: TextDocument, failure: ModuleBuildFailure): Diagnostic {
+  const { module, reason } = failure;
+  return {
+    severity: DiagnosticSeverity.Warning,
+    range: { start: document.positionAt(module.offset), end: document.positionAt(module.offset + module.name.length) },
+    message: `${path.basename(module.sourcePath)} changed since module ${module.name} was last built, and rebuilding it failed, so sac2c checks this file against the old build. ${reason}`,
+    source: "sac2c",
+  };
+}
+
 export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWorkflow {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const running = new Map<string, { child: ChildProcess | null; generation: number }>();
@@ -117,6 +138,14 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
   const tmp = fs.realpathSync(os.tmpdir());
   const scratchRoot = path.join(tmp, `sac-jetbrains-${process.pid}`);
   removeStaleScratchDirs(tmp);
+  const moduleBuilder = createModuleBuilder({
+    sac2c: () => {
+      const settings = deps.getSettings();
+      return settings.executionBackend === "local" ? resolveSac2cPath(settings, deps.getWorkspaceRoot()).executable ?? null : null;
+    },
+    extraArgs: () => deps.getSettings().compilerExtraArgs,
+    log: (message) => deps.connection.console.log(message),
+  });
   process.on("exit", () => fs.rmSync(scratchRoot, { recursive: true, force: true }));
 
   const publish = (uri: string, diagnostics: Diagnostic[]): void => {
@@ -146,7 +175,8 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
       child.stdout.on("data", (chunk: Buffer | string) => (stdout += String(chunk)));
       child.stderr.on("data", (chunk: Buffer | string) => (stderr += String(chunk)));
       child.on("error", reject);
-      child.on("close", (_code, signal) => resolve({ stdout, stderr, killed: signal !== null }));
+      // A crash (sac2c aborts with SIGABRT) is a result to show, not a superseded check.
+      child.on("close", (_code, signal) => resolve({ stdout, stderr, killed: child.killed, crashSignal: child.killed ? null : signal }));
     });
 
   /** The flags that select how far sac2c compiles. */
@@ -158,7 +188,15 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
     return scratchDir ? ["-o", path.join(scratchDir, path.basename(sourcePath, path.extname(sourcePath)))] : [];
   };
 
-  const buildInvocation = (settings: SacSettings, sourcePath: string, realPath: string, scratchDir: string | null, messaging: boolean): Invocation | null => {
+  const buildInvocation = (
+    settings: SacSettings,
+    text: string,
+    sourcePath: string,
+    realPath: string,
+    scratchDir: string | null,
+    messaging: boolean,
+  ): Invocation | null => {
+    const sourceFlags = sourceFlagsForCheck(text, deps.getDepth() === "full");
     if (settings.executionBackend === "local") {
       const resolution = resolveSac2cPath(settings, deps.getWorkspaceRoot());
       if (!resolution.executable) {
@@ -168,6 +206,7 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
       const args = [
         ...(messaging && settings.messagingEnabled ? settings.messagingArgs : []),
         ...settings.compilerExtraArgs,
+        ...sourceFlags,
         ...depthArgs(scratchDir, sourcePath),
         sourcePath,
       ];
@@ -183,7 +222,7 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
       return null;
     }
     const args = [...invocation.args];
-    args.splice(args.length - 1, 0, ...depthArgs(null, realPath));
+    args.splice(args.length - 1, 0, ...sourceFlags, ...depthArgs(null, realPath));
     return { ...invocation, args };
   };
 
@@ -229,7 +268,9 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
 
     const settings = deps.getSettings();
     const text = document.getText();
-    const key = createHash("sha1").update(text).update("\0").update(JSON.stringify([settings, deps.getDepth()])).digest("hex");
+    // Used modules' sources are part of what is checked: a check runs again after one of them changed.
+    const modulesStamp = settings.executionBackend === "local" ? localModulesStamp(text, path.dirname(realPath)) : "";
+    const key = createHash("sha1").update(text).update("\0").update(JSON.stringify([settings, deps.getDepth(), modulesStamp])).digest("hex");
     if (!force && checkedTexts.get(uri) === key) {
       return;
     }
@@ -259,9 +300,18 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
     }
 
     try {
+      let moduleFailures: ModuleBuildFailure[] = [];
+      if (settings.executionBackend === "local") {
+        const checkArgs = [...settings.compilerExtraArgs, ...sourceFlagsForCheck(text, deps.getDepth() === "full")];
+        moduleFailures = await moduleBuilder.rebuildOutdated(text, path.dirname(realPath), checkArgs);
+        if (!isCurrent()) {
+          return;
+        }
+      }
+
       const executableKey = `${settings.executionBackend}:${settings.compilerPath}`;
       let useMessaging = settings.messagingEnabled && settings.messagingArgs.length > 0 && messagingSupport.get(executableKey) !== false;
-      let invocation = buildInvocation(settings, sourcePath, realPath, scratchDir, useMessaging);
+      let invocation = buildInvocation(settings, text, sourcePath, realPath, scratchDir, useMessaging);
       if (!invocation) {
         publish(uri, []);
         return;
@@ -273,7 +323,7 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
         if (!result.killed && useMessaging && rejectsMessagingFlags(result.stderr)) {
           messagingSupport.set(executableKey, false);
           useMessaging = false;
-          invocation = buildInvocation(settings, sourcePath, realPath, scratchDir, false);
+          invocation = buildInvocation(settings, text, sourcePath, realPath, scratchDir, false);
           if (!invocation || !isCurrent()) {
             return;
           }
@@ -300,7 +350,16 @@ export function createDiagnosticsWorkflow(deps: DiagnosticsDeps): DiagnosticsWor
       }
 
       checkedTexts.set(uri, key);
-      publish(uri, gatherDiagnostics(document, text, stdout, stderr));
+      const diagnostics = [...moduleFailures.map((failure) => moduleFailureDiagnostic(document, failure)), ...gatherDiagnostics(document, text, stdout, stderr)];
+      if (result.crashSignal && diagnostics.length === 0) {
+        diagnostics.push({
+          severity: DiagnosticSeverity.Error,
+          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+          message: `sac2c crashed (${result.crashSignal}) while checking this file, so it could not be checked.`,
+          source: "sac2c",
+        });
+      }
+      publish(uri, diagnostics);
     } finally {
       if (isCurrent()) {
         running.delete(uri);
