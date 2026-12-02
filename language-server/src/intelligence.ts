@@ -29,6 +29,7 @@ import {
   splitTopLevelCommas,
 } from "./sourceModel";
 import { searchRoots } from "./modules";
+import { primitiveCompletionItems } from "./primitives";
 import { type Introduction, listLocals, resolveVariable } from "./variables";
 
 export interface IntelligenceContext {
@@ -40,6 +41,8 @@ export interface IntelligenceContext {
   compilerArgs: string[];
   /** sac2c executable for `-libstat`, or null when unavailable. */
   compiler: string | null;
+  /** Plugin folder holding the bundled docs (docs/builtins for primitive functions). */
+  extensionInstallRoot: string;
 }
 
 const KEYWORDS = [
@@ -480,7 +483,13 @@ export async function provideCompletion(context: IntelligenceContext, position: 
     return knownModules(models, context.compilerArgs).map((module) => ({ label: module, kind: CompletionItemKind.Module }));
   }
 
-  // 4. Everything else: locals, this file, used modules, project, stdlib sources, keywords, types.
+  // 4. A word starting with `_` -> primitive functions (`_add_SxS_`) first; they are left out otherwise.
+  const isTypingPrimitive = /(?:^|[^\w])_\w*$/.test(linePrefix);
+  if (isTypingPrimitive) {
+    addItems(items, primitiveCompletionItems(context.extensionInstallRoot), 0);
+  }
+
+  // 5. Everything else: locals, this file, used modules, project, stdlib sources, keywords, types.
   for (const [name, introduction] of listLocals(context.document, offset)) {
     const resolve = variableTypeResolver(context.document, models, introduction.offset);
     const { type } = typeOfIntroduction(introduction, models, resolve);

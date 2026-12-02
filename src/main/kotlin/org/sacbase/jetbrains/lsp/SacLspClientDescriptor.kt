@@ -2,6 +2,7 @@ package org.sacbase.jetbrains.lsp
 
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
@@ -11,10 +12,15 @@ import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
+import com.intellij.platform.lsp.api.customization.LspSemanticTokensCustomizer
+import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.ConfigurationItem
+import org.eclipse.lsp4j.SemanticTokenModifiers
+import org.eclipse.lsp4j.SemanticTokenTypes
 import org.sacbase.jetbrains.ExecutableLocator
 import org.sacbase.jetbrains.SacPlugin
+import org.sacbase.jetbrains.highlighting.SacHighlighting
 import org.sacbase.jetbrains.settings.SacSettings
 import java.awt.event.MouseEvent
 import java.nio.file.Files
@@ -50,6 +56,19 @@ class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(
                 ideCanFormatThisFileItself: Boolean,
                 serverExplicitlyWantsToFormatThisFile: Boolean,
             ): Boolean = SacPlugin.isSacFile(file) && SacSettings.getInstance().state.formatEnabled
+        }
+
+        // The server only sends tokens for primitive function calls (`_add_SxS_`), as `function` + `defaultLibrary`.
+        override val semanticTokensCustomizer: LspSemanticTokensCustomizer = object : LspSemanticTokensSupport() {
+            override fun getTextAttributesKey(tokenType: String, modifiers: List<String>): TextAttributesKey? {
+                val isFunction = tokenType == SemanticTokenTypes.Function
+                val isFromDefaultLibrary = SemanticTokenModifiers.DefaultLibrary in modifiers
+                val isPrimitiveFunction = isFunction && isFromDefaultLibrary
+                if (isPrimitiveFunction) {
+                    return SacHighlighting.PRIMITIVE_FUNCTION
+                }
+                return super.getTextAttributesKey(tokenType, modifiers)
+            }
         }
 
         // "3 overloads in 2 files" / "5 usages" above functions: list the locations on click.

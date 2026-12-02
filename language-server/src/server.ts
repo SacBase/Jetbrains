@@ -35,6 +35,8 @@ import type {
   Location,
   Position,
   ReferenceParams,
+  SemanticTokens,
+  SemanticTokensParams,
   TextEdit,
 } from "vscode-languageserver/node";
 import { CodeActionKind, createConnection, ProposedFeatures, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
@@ -58,6 +60,7 @@ import { provideCodeLenses } from "./lenses";
 import { findModuleDeclarations, type ModuleQuery, provideModuleDefinition, provideModuleHover } from "./modules";
 import { provideDocumentSymbols } from "./outline";
 import { provideFunctionHover } from "./overloads";
+import { PRIMITIVE_TOKENS_LEGEND, primitiveSemanticTokens } from "./primitives";
 import { provideReferences } from "./references";
 
 const connection = createConnection(ProposedFeatures.all);
@@ -183,6 +186,7 @@ function intelligenceContext(document: TextDocument): IntelligenceContext {
     excludedDirNames: new Set(settings.workspaceScanExcludeDirectories),
     compilerArgs: settings.compilerExtraArgs,
     compiler: getCompilerNavigationRuntime(settings, workspaceRoot).executable,
+    extensionInstallRoot,
   };
 }
 
@@ -262,6 +266,8 @@ connection.onInitialize((params) => {
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
       completionProvider: { triggerCharacters: [".", ":"], resolveProvider: false },
+      // Only primitive function calls (`_add_SxS_`); the TextMate grammar colors everything else.
+      semanticTokensProvider: { legend: PRIMITIVE_TOKENS_LEGEND, full: true },
     },
     serverInfo: { name: "sac-language-server" },
   };
@@ -463,6 +469,20 @@ connection.onDocumentSymbol((params: DocumentSymbolParams): DocumentSymbol[] => 
   } catch (error) {
     connection.console.error(`[outline] provider crashed: ${describeError(error)}`);
     return [];
+  }
+});
+
+connection.languages.semanticTokens.on((params: SemanticTokensParams): SemanticTokens => {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    return { data: [] };
+  }
+
+  try {
+    return primitiveSemanticTokens(document);
+  } catch (error) {
+    connection.console.error(`[semanticTokens] provider crashed: ${describeError(error)}`);
+    return { data: [] };
   }
 });
 

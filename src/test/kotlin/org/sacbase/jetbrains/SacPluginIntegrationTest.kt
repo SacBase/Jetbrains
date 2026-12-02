@@ -680,6 +680,38 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertFalse("only objdefs: $items", items.contains("main") || items.contains("return"))
     }
 
+    fun testPrimitiveFunctionsCompleteAndGetTheirOwnColor() {
+        openAndWaitForServer(
+            "prf.sac",
+            "int main()\n{\n    // _sub_SxS_(1, 2)\n    x = _add_SxS_(1, _bogus_(2));\n    y = _ad\n    return x;\n}\n",
+        )
+        val (client, identifier) = lspIdentifier()
+
+        val completion = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, positionOf("y = _ad", 7)))
+        }?.let { it.left ?: it.right?.items }.orEmpty()
+        val add = completion.firstOrNull { it.label == "_add_SxS_" }
+        assertNotNull("prfs complete after _: ${completion.map { it.label }}", add)
+        assertEquals("primitive _add_SxS_(scalar, scalar)", add!!.detail)
+        val plainCompletion = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, positionOf("return x", 7)))
+        }?.let { it.left ?: it.right?.items }.orEmpty().map { it.label }
+        assertFalse("prfs only after _: $plainCompletion", plainCompletion.any { it.startsWith("_add_") })
+
+        // Only the call of a known prf is a token; the commented one and _bogus_ are not.
+        val tokens = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.semanticTokensFull(org.eclipse.lsp4j.SemanticTokensParams(identifier))
+        }!!.data
+        val addPosition = positionOf("_add_SxS_(1", 0)
+        assertEquals(listOf(addPosition.line, addPosition.character, "_add_SxS_".length, 0, 1), tokens)
+
+        val customizer = org.sacbase.jetbrains.lsp.SacLspClientDescriptor(fixture.project).lspCustomization.semanticTokensCustomizer as com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
+        assertEquals(
+            org.sacbase.jetbrains.highlighting.SacHighlighting.PRIMITIVE_FUNCTION,
+            customizer.getTextAttributesKey("function", listOf("defaultLibrary")),
+        )
+    }
+
     fun testFoldsFunctionsWithLoopsAndComments() {
         val text = "/**\n * Doc comment.\n */\nuse Array: all;\n// first\n// second\nint main()\n{\n" +
             "    a = with {\n        ([0] <= iv < [10]) : iv[0];\n    } : genarray([10], 0);\n" +

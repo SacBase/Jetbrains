@@ -13,6 +13,7 @@ reimplemented, the plugin bundles them at build time.
 | Snippets as Live Templates (`tc` + Tab, `with_gen`, `sac_main`, …; Cmd+J lists them) | generated from the extension's `snippets/sac.code-snippets` at build time |
 | sac2c diagnostics (on save, while typing, or off) | language server |
 | Completion: locals, functions, structs, typedefs, globals, keywords; struct fields after `.`; a module's symbols inside `use M: { … }` / `import M: { … }`; module names after `use` | language server, `sac2c -libstat` for compiled modules |
+| Primitive functions (`_add_SxS_`, `_sel_VxA_`, …): completion once a word starts with `_` (with the argument shape classes and the builtin docs), and their own color, **Primitive function** in Settings → Editor → Color Scheme → SaC (by default the scheme's *Predefined symbol* color; unknown `_names_` keep the grammar's color) | language server (semantic tokens), list generated from sac2c's `prf.def` / `prf_info.mac` |
 | Hover: doc comments, builtin docs, and the type of variables (written, or inferred from literals, constructors and return types) | language server |
 | Go to definition: functions (same file and same argument count first), variables, parameters, `objdef` globals, structs, typedefs, Stdlib sources | language server (`sac2c -symbols` when the compiler supports it) |
 | Find usages (locals stay within their function) | language server |
@@ -127,6 +128,14 @@ npm --prefix language-server run typecheck
 esbuild. To build against a VS Code extension checkout you are editing instead of the submodule,
 pass `-PsacVscodeDir=../vscode`.
 
+### Updating the primitive function list
+
+`language-server/src/primitives.generated.ts` is generated from a sac2c checkout:
+
+```bash
+scripts/generate-primitives.py ../sac2c
+```
+
 ### Updating the VS Code extension
 
 ```bash
@@ -147,6 +156,7 @@ language-server/        JetBrains entry point of the language server (TypeScript
   src/server.ts         upstream server.ts + formatting, documentSymbol, references, completion, fallbacks
   src/sourceModel.ts    regex model of SaC sources (signatures, structs, typedefs, objdefs, use statements)
   src/intelligence.ts   completion, variable types, sac2c -libstat
+  src/primitives.ts     primitive functions (prfs): completion and semantic tokens
   src/variables.ts      local variables: definitions, usages, scope
   src/vscodeShim.ts     tiny stand-in for the `vscode` module so shared VS Code code runs in the server
   build.mjs             esbuild bundle of src/ + vendor/vscode/src
