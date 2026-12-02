@@ -30,7 +30,8 @@ import java.io.File
  * LLDB.
  */
 class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name: String) :
-    LocatableConfigurationBase<SacRunConfigurationOptions>(project, factory, name) {
+    LocatableConfigurationBase<SacRunConfigurationOptions>(project, factory, name),
+    com.intellij.execution.runners.RunConfigurationWithSuppressedDefaultRunAction {
 
     public override fun getOptions(): SacRunConfigurationOptions = super.getOptions() as SacRunConfigurationOptions
 
@@ -67,6 +68,15 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
 
     /** The source file as an absolute path, or null when none is set. */
     fun sourcePath(): File? = sourceFile.takeIf { it.isNotBlank() }?.let { File(SacSettings.resolvePath(it, project)) }
+
+    /** True when the SaC file is a module or class: Build makes a library next to it, and there is nothing to run. */
+    fun buildsLibrary(): Boolean {
+        val source = sourcePath() ?: return false
+        return source.isFile && libraryKind(source) != null
+    }
+
+    /** Run and Debug cannot start a library, so the toolbar hides their buttons instead of greying them out. */
+    override fun hideDisabledExecutorButtons(): Boolean = buildsLibrary()
 
     override fun getConfigurationEditor(): SettingsEditor<out RunConfiguration> = SacRunSettingsEditor(project)
 
@@ -210,18 +220,22 @@ object SacRunCommands {
     /** sac2c arguments: global extra args, the file's `// sac2c:` flags, this configuration's flags, then `-o` and the file. */
     fun sac2cArgs(configuration: SacRunConfiguration, debug: Boolean, local: Boolean): List<String> {
         val source = source(configuration)
+        val flags = sac2cFlags(configuration, debug)
+        // A module or class library goes next to its source (sac2c's working directory), so no -o.
+        if (configuration.buildsLibrary()) return flags + source.name
+        return flags + listOf("-o", outputArgument(configuration, local), source.name)
+    }
+
+    /** The flags of [sac2cArgs], without `-o <program>` and the file name. */
+    private fun sac2cFlags(configuration: SacRunConfiguration, debug: Boolean = false): List<String> {
+        val source = source(configuration)
         return buildList {
             addAll(SacSettings.getInstance().extraArgs)
             if (configuration.useSourceFlags) addAll(org.sacbase.jetbrains.compiler.Sac2cCommands.sourceFlags(source))
             addAll(SacSettings.splitArgs(configuration.sac2cFlags))
             if (debug && "-g" !in this) add("-g")
-            addAll(listOf("-o", outputArgument(configuration, local), source.name))
         }
     }
-
-    /** The flags of [sac2cArgs] without `-o <program>` and the file name. */
-    private fun sac2cFlags(configuration: SacRunConfiguration, local: Boolean): List<String> =
-        sac2cArgs(configuration, debug = false, local = local).dropLast(3)
 
     /**
      * A shell function `sac_outdated` that succeeds when [program] must be rebuilt: it is missing,
@@ -286,7 +300,7 @@ object SacRunCommands {
         if (!isLocalUnix) return null
         val source = source(configuration)
         val sac2c = org.sacbase.jetbrains.compiler.Sac2cCommands.localSac2c(source)
-        val check = outdatedCheck(sac2c, sac2cFlags(configuration, local = true), source.name, programFile(configuration).absolutePath)
+        val check = outdatedCheck(sac2c, sac2cFlags(configuration), source.name, programFile(configuration).absolutePath)
         return GeneralCommandLine("/bin/sh", "-c", "$check\nsac_outdated").withWorkDirectory(source.parentFile)
     }
 
@@ -300,7 +314,7 @@ object SacRunCommands {
     /** Local sac2c invocation, used before debugging. */
     fun compile(configuration: SacRunConfiguration, debug: Boolean): GeneralCommandLine {
         val source = source(configuration)
-        outputDirectory(configuration).mkdirs()
+        if (!configuration.buildsLibrary()) outputDirectory(configuration).mkdirs()
         return with(org.sacbase.jetbrains.compiler.Sac2cCommands) {
             GeneralCommandLine(listOf(localSac2c(source)) + sac2cArgs(configuration, debug, local = true)).inDirectoryOf(source)
         }
@@ -364,7 +378,7 @@ object SacRunCommands {
         ).joinToString("\n")
         val builtProgram = if (local) programFile(configuration).absolutePath else programPath
         val sourceName = q(source.name)
-        val outdatedCheck = outdatedCheck(sac2c, sac2cFlags(configuration, local), source.name, builtProgram)
+        val outdatedCheck = outdatedCheck(sac2c, sac2cFlags(configuration), source.name, builtProgram)
         // A gentle note when the program that runs is older than the source or modules it was built from.
         val staleNote = "if sac_outdated; then printf 'Note: %s or a module it uses was changed after %s was built, so this runs the previous version. " +
             "Press Build (the hammer) to update it, or set Build before run to \"${BuildBeforeRun.IF_OUTDATED.label}\" in the run configuration.\\n' $sourceName ${q(programPath)}; fi"

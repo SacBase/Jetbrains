@@ -1025,6 +1025,40 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue("program rebuilt", program.lastModified() > past)
     }
 
+    fun testClassRunConfigurationBuildsLibraryAndCannotRun() {
+        val text = "// sac2c: -noprelude\nclass Mooi;\n\nclasstype int;\n\nexport all;\n\nMooi make()\n{\n    return to_Mooi(1);\n}\n"
+        val source = fixture.addFileToProject("play/Mooi.sac", text).virtualFile
+        val configuration = org.sacbase.jetbrains.run.SacRunConfigurationType.getInstance()
+            .createTemplateConfiguration(fixture.project) as org.sacbase.jetbrains.run.SacRunConfiguration
+        configuration.sourceFile = source.path
+        assertTrue(configuration.buildsLibrary())
+
+        val commandLine = org.sacbase.jetbrains.run.SacBuild.commandLine(configuration)
+        assertFalse("no -o for a class: ${commandLine.parametersList.list}", "-o" in commandLine.parametersList.list)
+        assertTrue("source flags still reach sac2c", "-noprelude" in commandLine.parametersList.list)
+        val output = com.intellij.execution.process.CapturingProcessHandler(commandLine).runProcess(180_000)
+        println("Class build output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
+        assertEquals(0, output.exitCode)
+        val dir = java.io.File(source.parent.path)
+        assertTrue("library goes to host/ next to the source", java.io.File(dir, "host").isDirectory)
+        assertFalse("no .sac-build for a class", java.io.File(dir, ".sac-build").exists())
+
+        // No Run or Debug for a class: no runner takes it, and the toolbar hides the disabled buttons.
+        val run = com.intellij.execution.executors.DefaultRunExecutor.EXECUTOR_ID
+        val debug = com.intellij.execution.executors.DefaultDebugExecutor.EXECUTOR_ID
+        assertNull(com.intellij.execution.runners.ProgramRunner.getRunner(run, configuration))
+        assertNull(com.intellij.execution.runners.ProgramRunner.getRunner(debug, configuration))
+        assertTrue(configuration.hideDisabledExecutorButtons())
+
+        // A program configuration keeps both.
+        val program = fixture.addFileToProject("play/prog.sac", "int main()\n{\n    return 0;\n}\n").virtualFile
+        val programConfiguration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, program)
+            .configuration as org.sacbase.jetbrains.run.SacRunConfiguration
+        assertTrue(com.intellij.execution.runners.ProgramRunner.getRunner(run, programConfiguration) is org.sacbase.jetbrains.run.SacRunProgramRunner)
+        assertNotNull(com.intellij.execution.runners.ProgramRunner.getRunner(debug, programConfiguration))
+        assertFalse(programConfiguration.hideDisabledExecutorButtons())
+    }
+
     fun testRunConfigurationReportsCompileErrors() {
         val source = fixture.addFileToProject("broken.sac", "int main()\n{\n    return nope;\n}\n").virtualFile
         val configuration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)

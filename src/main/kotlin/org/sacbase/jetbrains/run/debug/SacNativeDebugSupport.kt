@@ -96,7 +96,7 @@ class SacDebugRunner : CidrRunner() {
     override fun getRunnerId(): String = "SacDebugRunner"
 
     override fun canRun(executorId: String, profile: RunProfile): Boolean =
-        executorId == DefaultDebugExecutor.EXECUTOR_ID && profile is SacRunConfiguration
+        executorId == DefaultDebugExecutor.EXECUTOR_ID && profile is SacRunConfiguration && !profile.buildsLibrary()
 
     override fun doExecute(state: RunProfileState, environment: ExecutionEnvironment): RunContentDescriptor? =
         if (state is CidrCommandLineState) startDebugDescriptor(state, environment, false) else super.doExecute(state, environment)

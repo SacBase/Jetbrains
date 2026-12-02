@@ -38,6 +38,7 @@
         <codeInsight.lineMarkerProvider language="textmate" implementationClass="org.sacbase.jetbrains.run.SacMainLineMarkerProvider"/>
         <configurationType implementation="org.sacbase.jetbrains.run.SacRunConfigurationType"/>
         <runConfigurationProducer implementation="org.sacbase.jetbrains.run.SacRunConfigurationProducer"/>
+        <programRunner implementation="org.sacbase.jetbrains.run.SacRunProgramRunner"/>
         <applicationConfigurable parentId="language" instance="org.sacbase.jetbrains.settings.SacConfigurable"
                                  id="org.sacbase.sac.settings" displayName="SaC"/>
         <!-- TODO / FIXME in SaC comments (the TextMate builder does not find them). -->

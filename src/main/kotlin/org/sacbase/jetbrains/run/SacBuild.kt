@@ -35,24 +35,44 @@ object SacBuild {
         }
         val source = SacRunCommands.source(configuration)
         val args = SacRunCommands.sac2cArgs(configuration, debug = false, local = false)
-        val output = args[args.indexOf("-o") + 1]
         val q = Sac2cCommands::shellQuote
-        val script = "mkdir -p ${q(output.substringBeforeLast('/', "."))} && " + (listOf(Sac2cCommands.remoteSac2c()) + args).joinToString(" ") { q(it) }
+        val compile = (listOf(Sac2cCommands.remoteSac2c()) + args).joinToString(" ") { q(it) }
+        val script = if (configuration.buildsLibrary()) {
+            compile
+        } else {
+            val output = args[args.indexOf("-o") + 1]
+            "mkdir -p ${q(output.substringBeforeLast('/', "."))} && $compile"
+        }
         return if (backend == "wsl") Sac2cCommands.inWsl(source, listOf("sh", "-c", script)) else Sac2cCommands.inDocker(source, listOf("sh", "-c", script))
+    }
+
+    /** "program <path>", or for a module or class "library Foo in <dir>/host and <dir>/tree" (relative to the project when inside it). */
+    private fun builtDescription(project: Project, configuration: SacRunConfiguration): String {
+        if (!configuration.buildsLibrary()) return SacRunCommands.programFile(configuration).path
+        val source = SacRunCommands.source(configuration)
+        val projectDir = project.basePath?.let { java.io.File(it) }
+        val relative = projectDir?.let { source.parentFile.relativeToOrNull(it)?.path }?.takeUnless { it.startsWith("..") }
+        val dir = when (relative) {
+            null -> source.parentFile.path
+            "" -> "."
+            else -> relative
+        }
+        return "library ${source.nameWithoutExtension} in $dir/host and $dir/tree"
     }
 
     /** Compiles [configuration] in the Run tool window and reports where the program went. */
     fun build(project: Project, configuration: SacRunConfiguration) {
         FileDocumentManager.getInstance().saveAllDocuments()
         try {
-            val program = SacRunCommands.programFile(configuration)
+            val built = builtDescription(project, configuration)
+            val outputDirectory = if (configuration.buildsLibrary()) SacRunCommands.source(configuration).parentFile else SacRunCommands.programFile(configuration).parentFile
             val handler = KillableColoredProcessHandler(commandLine(configuration))
             ProcessTerminatedListener.attach(handler)
             handler.addProcessListener(object : ProcessListener {
                 override fun processTerminated(event: ProcessEvent) {
-                    val message = if (event.exitCode == 0) "\n=== Built ${program.path} ===\n" else "\n=== Build failed (exit code ${event.exitCode}) ===\n"
+                    val message = if (event.exitCode == 0) "\n=== Built $built ===\n" else "\n=== Build failed (exit code ${event.exitCode}) ===\n"
                     handler.notifyTextAvailable(message, ProcessOutputTypes.SYSTEM)
-                    LocalFileSystem.getInstance().refreshIoFiles(listOf(program.parentFile), true, true, null)
+                    LocalFileSystem.getInstance().refreshIoFiles(listOf(outputDirectory), true, true, null)
                 }
             })
             RunContentExecutor(project, handler)
