@@ -865,6 +865,33 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("Build 'me'", event.presentation.text)
     }
 
+    fun testModuleBuildGutterCompilesLibraryNextToSource() {
+        val text = "// sac2c: -noprelude\nmodule Lib;\n\nexport all;\n\nint one()\n{\n    return 1;\n}\n"
+        val module = fixture.addFileToProject("modules/Lib.sac", text).virtualFile
+        fixture.configureFromTempProjectFile("modules/Lib.sac")
+
+        val gutters = fixture.findAllGutters()
+        println("Module gutters: ${gutters.map { it.tooltipText }}")
+        assertEquals("one build marker, on module", 1, gutters.count { it.tooltipText == "Build Lib.sac" })
+        assertEquals("module files never run", 0, gutters.count { it.tooltipText == "Run Lib.sac" })
+
+        val moduleFile = java.io.File(module.path)
+        val commandLine = org.sacbase.jetbrains.compiler.Sac2cCommands.compile(moduleFile)
+        assertFalse("no -o for a module: ${commandLine.parametersList.list}", "-o" in commandLine.parametersList.list)
+        assertTrue("flags above module reach sac2c", "-noprelude" in commandLine.parametersList.list)
+        val output = com.intellij.execution.process.CapturingProcessHandler(commandLine).runProcess(180_000)
+        println("Module build output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
+        assertEquals(0, output.exitCode)
+        assertTrue("library goes to host/ next to the source", java.io.File(moduleFile.parentFile, "host").isDirectory)
+
+        val program = fixture.addFileToProject("modules/uselib.sac", "// -noprelude\nuse Lib: all;\n\nint main()\n{\n    return one();\n}\n").virtualFile
+        val programOutput = com.intellij.execution.process.CapturingProcessHandler(
+            org.sacbase.jetbrains.compiler.Sac2cCommands.compile(java.io.File(program.path)),
+        ).runProcess(180_000)
+        println("Program using Lib (exit ${programOutput.exitCode}): ${programOutput.stdout}${programOutput.stderr}")
+        assertEquals("a program next to the module finds it without -L/-T", 0, programOutput.exitCode)
+    }
+
     fun testRunConfigurationReportsCompileErrors() {
         val source = fixture.addFileToProject("broken.sac", "int main()\n{\n    return nope;\n}\n").virtualFile
         val configuration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)

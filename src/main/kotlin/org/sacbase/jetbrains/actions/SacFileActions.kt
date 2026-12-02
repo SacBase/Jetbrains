@@ -44,10 +44,10 @@ abstract class SacFileAction(private val verb: String) : DumbAwareAction() {
         try {
             val handler = KillableColoredProcessHandler(commandLine(source))
             ProcessTerminatedListener.attach(handler)
-            // Refresh so generated binaries show up (or disappear) in the project view.
+            // Refresh so generated binaries and module libraries (host/, tree/) show up in the project view.
             handler.addProcessListener(object : com.intellij.execution.process.ProcessListener {
                 override fun processTerminated(event: com.intellij.execution.process.ProcessEvent) {
-                    VfsUtil.markDirtyAndRefresh(true, false, true, file.parent)
+                    VfsUtil.markDirtyAndRefresh(true, true, true, file.parent)
                 }
             })
             RunContentExecutor(project, handler)
@@ -67,7 +67,7 @@ abstract class SacFileAction(private val verb: String) : DumbAwareAction() {
     }
 }
 
-/** Tools | SaC | Compile File: `sac2c -o <name> <file>`. */
+/** Tools | SaC | Compile File: `sac2c -o <name> <file>`, or `sac2c <file>` for a module or class. */
 class CompileSacFileAction : SacFileAction("compile") {
     override fun commandLine(source: File): GeneralCommandLine = Sac2cCommands.compile(source)
 }

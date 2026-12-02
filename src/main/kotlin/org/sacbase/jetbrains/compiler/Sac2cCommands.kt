@@ -38,8 +38,15 @@ object Sac2cCommands {
     fun sourceFlags(source: File): List<String> =
         runCatching { SourceFlags.parse(source.readText()) }.getOrDefault(emptyList())
 
-    private fun sac2cArgs(source: File): List<String> =
-        SacSettings.getInstance().extraArgs + sourceFlags(source) + listOf("-o", outputBaseName(source), source.name)
+    /**
+     * Module and class files get no `-o`: sac2c then writes the library into its working directory
+     * (`host/…` and `tree/…`, which it creates), where programs next to it find it by default.
+     */
+    private fun sac2cArgs(source: File): List<String> {
+        val isModule = runCatching { SourceFlags.isModule(source.readText()) }.getOrDefault(false)
+        val output = if (isModule) emptyList() else listOf("-o", outputBaseName(source))
+        return SacSettings.getInstance().extraArgs + sourceFlags(source) + output + source.name
+    }
 
     /** The open project containing [source], used to resolve a relative sac2c path. */
     private fun projectOf(source: File): Project? {
@@ -59,7 +66,7 @@ object Sac2cCommands {
             )
     }
 
-    /** Compiles [source] into an executable next to it. */
+    /** Compiles [source] into an executable next to it, or into a library for a module or class. */
     fun compile(source: File): GeneralCommandLine {
         val settings = SacSettings.getInstance()
         return when (settings.state.executionBackend) {
