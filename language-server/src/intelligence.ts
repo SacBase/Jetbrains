@@ -29,6 +29,7 @@ import {
   splitTopLevelCommas,
 } from "./sourceModel";
 import { searchRoots } from "./modules";
+import { providePragmaCompletion } from "./pragmas";
 import { primitiveCompletionItems } from "./primitives";
 import { type Introduction, listLocals, resolveVariable } from "./variables";
 
@@ -43,7 +44,12 @@ export interface IntelligenceContext {
   compiler: string | null;
   /** Plugin folder holding the bundled docs (docs/builtins for primitive functions). */
   extensionInstallRoot: string;
+  /** Whether the client accepts snippet completion items (`${1:placeholder}`). */
+  hasSnippetSupport: boolean;
 }
+
+/** Trigger characters that only serve pragma completion (`#`, and arguments after `#pragma`). */
+export const PRAGMA_TRIGGER_CHARACTERS = ["#", " ", "(", ","];
 
 const KEYWORDS = [
   "if", "else", "for", "while", "do", "return", "with", "genarray", "modarray", "fold", "foldfix", "propagate",
@@ -385,7 +391,7 @@ function reexportedModules(fileOrText: string): string[] {
   return [...maskNonCodeText(text).matchAll(/^[ \t]*import\s+([A-Za-z_]\w*)\s*:\s*all\b/gm)].map((match) => match[1]);
 }
 
-export async function provideCompletion(context: IntelligenceContext, position: Position): Promise<CompletionItem[]> {
+export async function provideCompletion(context: IntelligenceContext, position: Position, triggerCharacter?: string): Promise<CompletionItem[]> {
   const text = context.document.getText();
   const offset = context.document.offsetAt(position);
   const masked = maskNonCodeText(text);
@@ -411,6 +417,22 @@ export async function provideCompletion(context: IntelligenceContext, position: 
       }
     }
     return [...items.values()];
+  }
+
+  // 0b. `#`, `#pragma name`, `#pragma wlcomp …` -> pragmas allowed here and their arguments.
+  const pragmaItems = providePragmaCompletion({
+    text,
+    masked,
+    offset,
+    positionAt: (at) => context.document.positionAt(at),
+    hasSnippets: context.hasSnippetSupport,
+  });
+  if (pragmaItems !== null) {
+    return pragmaItems;
+  }
+  const isPragmaTrigger = triggerCharacter !== undefined && PRAGMA_TRIGGER_CHARACTERS.includes(triggerCharacter);
+  if (isPragmaTrigger) {
+    return [];
   }
 
   // 0. After `Module::` -> the symbols that module exports (compiled module), else the functions in its sources.

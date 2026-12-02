@@ -680,6 +680,39 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertFalse("only objdefs: $items", items.contains("main") || items.contains("return"))
     }
 
+    fun testPragmaCompletionFollowsWhereSac2cAcceptsPragmas() {
+        openAndWaitForServer(
+            "pragmas.sac",
+            "external int puts(string s);\n#pragma linkname \"puts\"\n#\n\n" +
+                "int main()\n{\n    a = with {\n        #pragma wlcomp Scheduling(\n        ([0] <= iv < [3]) : 1;\n    } : genarray([3], 0);\n" +
+                "    b = 1 + #\n    return 0;\n}\n",
+        )
+        val (client, identifier) = lspIdentifier()
+        fun labelsAt(position: org.eclipse.lsp4j.Position): List<String> = client.sendRequestSync(15_000) { server ->
+            server.textDocumentService.completion(org.eclipse.lsp4j.CompletionParams(identifier, position))
+        }?.let { it.left ?: it.right?.items }.orEmpty().map { it.label }
+
+        // `#` after an external function declaration: its pragmas, minus the linkname already given.
+        val afterDeclaration = labelsAt(positionOf("\"puts\"\n#\n", 8))
+        println("pragmas after external declaration: $afterDeclaration")
+        assertTrue(afterDeclaration.toString(), afterDeclaration.containsAll(listOf("#pragma linkwith", "#pragma effect", "#pragma noinline")))
+        assertFalse("linkname given once already: $afterDeclaration", afterDeclaration.contains("#pragma linkname"))
+        assertFalse("with-loop pragma: $afterDeclaration", afterDeclaration.contains("#pragma wlcomp"))
+
+        // Inside `Scheduling(` the schedulers; `#` in the middle of an expression offers nothing.
+        val schedulers = labelsAt(positionOf("Scheduling(", 11))
+        assertEquals(listOf("Block", "Static", "Self", "Affinity"), schedulers)
+        val inExpression = labelsAt(positionOf("1 + #", 5))
+        assertTrue("no pragma inside an expression: $inExpression", inExpression.isEmpty())
+
+        // In the editor: `#` right after `with {` completes to the with-loop pragmas.
+        fixture.editor.caretModel.moveToOffset(fixture.editor.document.text.indexOf("with {") + "with {".length)
+        fixture.type("\n#")
+        waitUntil("with-loop pragma completion") {
+            fixture.completeBasic().orEmpty().map { it.lookupString }.contains("#pragma nocuda")
+        }
+    }
+
     fun testPrimitiveFunctionsCompleteAndGetTheirOwnColor() {
         openAndWaitForServer(
             "prf.sac",

@@ -51,7 +51,7 @@ import { uriToFsPath } from "$util/documentUtils";
 import { createDiagnosticsWorkflow, type DiagnosticsDepth, readDiagnosticsDepth } from "./diagnostics";
 import { configureFallbacks, type FallbackDefinitionQuery, provideFallbackDefinition, provideFallbackHover, reachableDefinitions } from "./fallbacks";
 import { importStatements } from "./imports";
-import { allModuleSymbols, clearModuleCache, type IntelligenceContext, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
+import { allModuleSymbols, clearModuleCache, type IntelligenceContext, PRAGMA_TRIGGER_CHARACTERS, prewarm, provideCompletion, provideVariableHover } from "./intelligence";
 import { isCallSite } from "./variables";
 import { DEFAULT_FORMAT_SETTINGS, type FormatSettings, provideDocumentFormatting, provideRangeFormatting, readFormatSettings } from "./formatting";
 import { provideFoldingRanges } from "./folding";
@@ -68,6 +68,7 @@ const documents = new TextDocuments(TextDocument);
 let workspaceRoot = process.cwd();
 let workspaceRoots: string[] = [workspaceRoot];
 let extensionInstallRoot = "";
+let hasSnippetSupport = false;
 let settings: SacSettings = getDefaultSettings();
 let formatSettings: FormatSettings = DEFAULT_FORMAT_SETTINGS;
 
@@ -187,6 +188,7 @@ function intelligenceContext(document: TextDocument): IntelligenceContext {
     compilerArgs: settings.compilerExtraArgs,
     compiler: getCompilerNavigationRuntime(settings, workspaceRoot).executable,
     extensionInstallRoot,
+    hasSnippetSupport,
   };
 }
 
@@ -238,6 +240,7 @@ async function pullConfiguration(): Promise<void> {
 connection.onInitialize((params) => {
   const init = params.initializationOptions as { extensionPath?: unknown } | undefined;
   extensionInstallRoot = typeof init?.extensionPath === "string" ? init.extensionPath : "";
+  hasSnippetSupport = params.capabilities.textDocument?.completion?.completionItem?.snippetSupport === true;
 
   if (params.workspaceFolders && params.workspaceFolders.length > 0) {
     workspaceRoot = uriToFsPath(params.workspaceFolders[0].uri);
@@ -265,7 +268,7 @@ connection.onInitialize((params) => {
       codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,
-      completionProvider: { triggerCharacters: [".", ":"], resolveProvider: false },
+      completionProvider: { triggerCharacters: [".", ":", ...PRAGMA_TRIGGER_CHARACTERS], resolveProvider: false },
       // Only primitive function calls (`_add_SxS_`); the TextMate grammar colors everything else.
       semanticTokensProvider: { legend: PRIMITIVE_TOKENS_LEGEND, full: true },
     },
@@ -451,7 +454,7 @@ connection.onCompletion(async (params: CompletionParams): Promise<CompletionItem
   }
 
   try {
-    return await provideCompletion(intelligenceContext(document), params.position);
+    return await provideCompletion(intelligenceContext(document), params.position, params.context?.triggerCharacter);
   } catch (error) {
     connection.console.error(`[completion] provider crashed: ${describeError(error)}`);
     return [];
