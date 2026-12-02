@@ -892,6 +892,50 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals("a program next to the module finds it without -L/-T", 0, programOutput.exitCode)
     }
 
+    fun testIfOutdatedRebuildsWhenAModuleChanged() {
+        fun moduleText(result: Int) = "// sac2c: -noprelude\nmodule Lib;\n\nexport all;\n\nint one()\n{\n    return $result;\n}\n"
+        val module = java.io.File(fixture.addFileToProject("withlib/Lib.sac", moduleText(1)).virtualFile.path)
+        fun buildModule() {
+            val output = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.compiler.Sac2cCommands.compile(module)).runProcess(180_000)
+            assertEquals("module builds: ${output.stdout}${output.stderr}", 0, output.exitCode)
+        }
+        buildModule()
+
+        val source = fixture.addFileToProject("withlib/main.sac", "// sac2c: -noprelude\nuse Lib: all;\n\nint main()\n{\n    return one();\n}\n").virtualFile
+        val configuration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)
+            .configuration as org.sacbase.jetbrains.run.SacRunConfiguration
+        fun run(mode: org.sacbase.jetbrains.run.BuildBeforeRun): com.intellij.execution.process.ProcessOutput {
+            configuration.buildBeforeRun = mode
+            val output = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration)).runProcess(180_000)
+            println("Run with $mode (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
+            return output
+        }
+        val program = java.io.File(source.parent.path, ".sac-build/main")
+        val past = System.currentTimeMillis() - 60_000
+        java.io.File(source.path).setLastModified(past - 60_000)
+        // The libraries were just built; make them older than the program will be.
+        listOf("host", "tree").flatMap { java.io.File(module.parentFile, it).walk().filter { file -> file.isFile }.toList() }
+            .forEach { it.setLastModified(past - 60_000) }
+
+        assertEquals("first run builds the missing program", 1, run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED).exitCode)
+        program.setLastModified(past)
+        assertEquals(1, run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED).exitCode)
+        assertEquals("not rebuilt while sources and modules are older", past, program.lastModified())
+        val check = org.sacbase.jetbrains.run.SacRunCommands.outdatedCheckCommand(configuration)!!
+        assertEquals("the balloon's check agrees", 1, com.intellij.execution.process.CapturingProcessHandler(check).runProcess(10_000).exitCode)
+
+        // Change and rebuild only the module: the program inlined the old one(), so it must be rebuilt.
+        module.writeText(moduleText(2))
+        module.setLastModified(past - 60_000)
+        buildModule()
+        val stale = run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING)
+        assertEquals("the old program still runs without rebuilding", 1, stale.exitCode)
+        assertTrue(stale.stdout, stale.stdout.contains("or a module it uses was changed after"))
+        assertEquals("the balloon's check sees the module", 0, com.intellij.execution.process.CapturingProcessHandler(check).runProcess(10_000).exitCode)
+        assertEquals("rebuilt with the new module", 2, run(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED).exitCode)
+        assertTrue("program rebuilt", program.lastModified() > past)
+    }
+
     fun testRunConfigurationReportsCompileErrors() {
         val source = fixture.addFileToProject("broken.sac", "int main()\n{\n    return nope;\n}\n").virtualFile
         val configuration = org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source)

@@ -63,7 +63,7 @@ class SacRunConfigurationOptions : LocatableRunConfigurationOptions() {
 enum class BuildBeforeRun(val id: String, val label: String) {
     NEVER("never", "Never (use Build)"),
     IF_MISSING("missing", "Only if there is no program yet"),
-    IF_OUTDATED("outdated", "If the .sac file is newer than the program"),
+    IF_OUTDATED("outdated", "If sources or modules changed"),
     ALWAYS("always", "Always"),
     ;
 

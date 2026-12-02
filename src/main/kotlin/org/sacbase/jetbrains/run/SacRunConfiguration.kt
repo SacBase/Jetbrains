@@ -100,7 +100,7 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
     }
 
     /**
-     * When Run is about to start a program older than its source (and the build mode will not
+     * When Run is about to start a program older than its source or a module it uses (and the build mode will not
      * rebuild it), a friendly balloon offers to build and run, or to rebuild outdated programs
      * from now on. Nothing blocks: the old program runs meanwhile.
      */
@@ -109,11 +109,25 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
         if (mode != BuildBeforeRun.NEVER && mode != BuildBeforeRun.IF_MISSING) return
         val source = sourcePath() ?: return
         val program = runCatching { SacRunCommands.programFile(this) }.getOrNull() ?: return
-        if (!program.exists() || source.lastModified() <= program.lastModified()) return
+        if (!program.exists()) return
 
+        val check = runCatching { SacRunCommands.outdatedCheckCommand(this) }.getOrNull()
+        if (check == null) {
+            if (source.lastModified() > program.lastModified()) showOutdated(source, program)
+            return
+        }
+        // Asking sac2c for the modules takes a moment, so the check runs beside the program.
+        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread {
+            val output = com.intellij.execution.process.CapturingProcessHandler(check).runProcess(10_000)
+            val isOutdated = !output.isTimeout && output.exitCode == 0
+            if (isOutdated) showOutdated(source, program)
+        }
+    }
+
+    private fun showOutdated(source: File, program: File) {
         val configuration = this
         val notification = com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("SaC").createNotification(
-            "${source.name} changed since its last build",
+            "${source.name} or a module it uses changed since its last build",
             "Running the previous version of ${program.name}.",
             com.intellij.notification.NotificationType.INFORMATION,
         )
@@ -124,7 +138,7 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
                 com.intellij.execution.RunContentExecutor(project, handler).withTitle(configuration.name).withActivateToolWindow(true).run()
             }
         })
-        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Rebuild changed programs automatically") {
+        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Rebuild automatically when sources or modules changed") {
             configuration.buildBeforeRun = BuildBeforeRun.IF_OUTDATED
         })
         notification.notify(project)
@@ -201,6 +215,77 @@ object SacRunCommands {
         }
     }
 
+    /** The flags of [sac2cArgs] without `-o <program>` and the file name. */
+    private fun sac2cFlags(configuration: SacRunConfiguration, local: Boolean): List<String> =
+        sac2cArgs(configuration, debug = false, local = local).dropLast(3)
+
+    /**
+     * A shell function `sac_outdated` that succeeds when [program] must be rebuilt: it is missing,
+     * [sourceName] is newer, or a module or class library the program uses is newer. sac2c inlines
+     * and specialises module code into the program, so a changed library means a recompile.
+     *
+     * `sac2c -M` lists the libraries by file name only (`libLibMod.dylib`, `libLibTree.dylib`), so
+     * they are looked up the way sac2c finds them: `<dir>/<TARGET_ENV>/<SBI>/` and
+     * `<dir>/tree/<TARGET_ENV>/<SBI>/` for the `-L`/`-T` directories, then LIBPATH and TREEPATH.
+     * If sac2c cannot tell, the program counts as outdated so the real build shows the error.
+     * Runs in the source directory, like the compile.
+     */
+    internal fun outdatedCheck(sac2c: String, flags: List<String>, sourceName: String, program: String): String {
+        val q = org.sacbase.jetbrains.compiler.Sac2cCommands::shellQuote
+        val sac2cWithFlags = (listOf(sac2c) + flags).joinToString(" ") { q(it) }
+        val flagDirectories = q(libraryDirectories(flags).joinToString(":"))
+        return """
+            sac_library() {
+              sac_ifs=${'$'}IFS; IFS=:
+              for sac_dir in ${'$'}sac_dirs; do
+                for sac_file in "${'$'}sac_dir/${'$'}sac_env/${'$'}sac_sbi/${'$'}1" "${'$'}sac_dir/tree/${'$'}sac_env/${'$'}sac_sbi/${'$'}1"; do
+                  if [ -e "${'$'}sac_file" ]; then IFS=${'$'}sac_ifs; printf '%s\n' "${'$'}sac_file"; return 0; fi
+                done
+              done
+              IFS=${'$'}sac_ifs
+              return 1
+            }
+            sac_outdated() {
+              [ -x ${q(program)} ] || return 0
+              [ ${q(sourceName)} -nt ${q(program)} ] && return 0
+              sac_deps=${'$'}($sac2cWithFlags -M ${q(sourceName)} 2>/dev/null) || return 0
+              sac_env=${'$'}($sac2cWithFlags -C TARGET_ENV 2>/dev/null) || return 0
+              sac_sbi=${'$'}($sac2cWithFlags -C SBI 2>/dev/null) || return 0
+              sac_dirs=$flagDirectories:${'$'}($sac2cWithFlags -C LIBPATH 2>/dev/null):${'$'}($sac2cWithFlags -C TREEPATH 2>/dev/null)
+              for sac_name in ${'$'}sac_deps; do
+                sac_file=${'$'}(sac_library "${'$'}sac_name") || continue
+                [ "${'$'}sac_file" -nt ${q(program)} ] && return 0
+              done
+              return 1
+            }
+        """.trimIndent()
+    }
+
+    /** The directories given with `-L <dir>` and `-T <dir>` (or `-L<dir>`, `-T<dir>`). */
+    private fun libraryDirectories(flags: List<String>): List<String> = buildList {
+        flags.forEachIndexed { index, flag ->
+            val isPathOption = flag == "-L" || flag == "-T"
+            val isJoinedPathOption = flag.length > 2 && (flag.startsWith("-L") || flag.startsWith("-T"))
+            when {
+                isPathOption -> flags.getOrNull(index + 1)?.let(::add)
+                isJoinedPathOption -> add(flag.substring(2))
+            }
+        }
+    }
+
+    /**
+     * Local check (not on Windows) whether the program is older than its source or a module it
+     * uses; exit code 0 means outdated. Null when only the source can be compared.
+     */
+    fun outdatedCheckCommand(configuration: SacRunConfiguration): GeneralCommandLine? {
+        val isLocalUnix = backend() == "local" && !com.intellij.openapi.util.SystemInfo.isWindows
+        if (!isLocalUnix) return null
+        val source = source(configuration)
+        val sac2c = org.sacbase.jetbrains.compiler.Sac2cCommands.localSac2c(source)
+        val check = outdatedCheck(sac2c, sac2cFlags(configuration, local = true), source.name, programFile(configuration).absolutePath)
+        return GeneralCommandLine("/bin/sh", "-c", "$check\nsac_outdated").withWorkDirectory(source.parentFile)
+    }
+
     private fun backend(): String = SacSettings.getInstance().state.executionBackend ?: "local"
 
     fun workingDirectory(configuration: SacRunConfiguration): File =
@@ -257,6 +342,7 @@ object SacRunCommands {
                 BuildBeforeRun.ALWAYS -> true
                 BuildBeforeRun.NEVER -> false
                 BuildBeforeRun.IF_MISSING -> !program.exists()
+                // cmd.exe has no easy way to run the module check of [outdatedCheck]; only the source is compared here.
                 BuildBeforeRun.IF_OUTDATED -> !program.exists() || source.lastModified() > program.lastModified()
             }
             val script = if (build) "$compile && $run" else run
@@ -272,19 +358,21 @@ object SacRunCommands {
             "status=\$?",
             "if [ \$status -ne 0 ]; then printf '\\n=== Compilation failed (exit code %s) ===\\n' \$status; exit \$status; fi",
         ).joinToString("\n")
-        val builtProgram = q(if (local) programFile(configuration).absolutePath else programPath)
+        val builtProgram = if (local) programFile(configuration).absolutePath else programPath
         val sourceName = q(source.name)
-        // A gentle note when the program that runs is older than the source it was built from.
-        val staleNote = "if [ $sourceName -nt $builtProgram ]; then printf 'Note: %s was changed after %s was built, so this runs the previous version. " +
-            "Press Build (the hammer) to update it, or set Build before run to \"If the .sac file is newer\" in the run configuration.\\n' $sourceName ${q(programPath)}; fi"
+        val outdatedCheck = outdatedCheck(sac2c, sac2cFlags(configuration, local), source.name, builtProgram)
+        // A gentle note when the program that runs is older than the source or modules it was built from.
+        val staleNote = "if sac_outdated; then printf 'Note: %s or a module it uses was changed after %s was built, so this runs the previous version. " +
+            "Press Build (the hammer) to update it, or set Build before run to \"${BuildBeforeRun.IF_OUTDATED.label}\" in the run configuration.\\n' $sourceName ${q(programPath)}; fi"
         val missing = "printf 'There is no program yet at %s; press Build (the hammer) first, or choose another Build before run option.\\n' ${q(programPath)}; exit 1"
         val prepare = when (mode) {
             BuildBeforeRun.ALWAYS -> build
-            BuildBeforeRun.NEVER -> "if [ -x $builtProgram ]; then\n$staleNote\nelse $missing; fi"
-            BuildBeforeRun.IF_MISSING -> "if [ -x $builtProgram ]; then\n$staleNote\nelse\n$build\nfi"
-            BuildBeforeRun.IF_OUTDATED -> "if [ -x $builtProgram ] && ! [ $sourceName -nt $builtProgram ]; then :; else\n$build\nfi"
+            BuildBeforeRun.NEVER -> "if [ -x ${q(builtProgram)} ]; then\n$staleNote\nelse $missing; fi"
+            BuildBeforeRun.IF_MISSING -> "if [ -x ${q(builtProgram)} ]; then\n$staleNote\nelse\n$build\nfi"
+            BuildBeforeRun.IF_OUTDATED -> "if sac_outdated; then\n$build\nfi"
         }
         val script = listOf(
+            outdatedCheck,
             prepare,
             "printf '\\n=== Running %s ===\\n\\n' ${q(programPath)}",
             "cd $workDir || exit 1",
