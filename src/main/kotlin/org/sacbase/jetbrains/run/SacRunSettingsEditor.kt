@@ -8,8 +8,10 @@ import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.RawCommandLineEditor
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.Row
 import com.intellij.ui.dsl.builder.panel
 import org.sacbase.jetbrains.SacPlugin
+import org.sacbase.jetbrains.settings.SacSettings
 import javax.swing.JComponent
 
 class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRunConfiguration>() {
@@ -30,6 +32,23 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
     private val environment = EnvironmentVariablesComponent()
     private val outputDirectory = TextFieldWithBrowseButton().apply {
         addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Choose Output Directory"))
+    }
+
+    private lateinit var outputDirectoryRow: Row
+
+    init {
+        sourceFile.textField.document.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = updateOutputDirectoryVisibility()
+        })
+    }
+
+    /** A module or class library is written next to its source, so the output directory does not apply. */
+    private fun updateOutputDirectoryVisibility() {
+        if (!::outputDirectoryRow.isInitialized) return
+        val path = sourceFile.text.trim()
+        val source = path.takeIf { it.isNotEmpty() }?.let { java.io.File(SacSettings.resolvePath(it, project)) }
+        val isLibrary = source != null && source.isFile && libraryKind(source) != null
+        outputDirectoryRow.visible(!isLibrary)
     }
 
     override fun resetEditorFrom(configuration: SacRunConfiguration) {
@@ -69,9 +88,10 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
         row("Program arguments:") { cell(programArguments).align(AlignX.FILL) }
         row("Working directory:") { cell(workingDirectory).align(AlignX.FILL).comment("Empty: the SaC file's directory") }
         row(environment.label) { cell(environment.component).align(AlignX.FILL) }
-        row("Output directory:") {
+        outputDirectoryRow = row("Output directory:") {
             cell(outputDirectory).align(AlignX.FILL)
                 .comment("Where sac2c writes the program and its generated C. Relative to the SaC file's directory.")
         }
+        updateOutputDirectoryVisibility()
     }
 }

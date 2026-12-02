@@ -52,7 +52,7 @@ added after the **Extra sac2c arguments** setting; diagnostics do not use them.
 A SaC run configuration stores the `.sac` file (absolute or relative to the project root), extra
 sac2c flags, program arguments, working directory and environment. Run starts the compiled program;
 **Build before run** says when it compiles first: never, only when there is no program yet (the
-default), **if sources or modules changed** (the `.sac` file, or a module or class library it uses
+default), **if source or modules changed** (the `.sac` file, or a module or class library it uses
 according to `sac2c -M`, is newer than the program), or always. When Run starts a program older than
 its source or modules, the console says so and a balloon offers **Build and run**. Build (the hammer)
 recompiles without running. The program and its generated C stay in the output directory (default

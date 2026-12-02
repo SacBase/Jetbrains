@@ -80,6 +80,10 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
         if (!source.name.endsWith(".${SacPlugin.SAC_EXTENSION}", ignoreCase = true)) {
             throw RuntimeConfigurationError("${source.name} is not a .sac file")
         }
+        val libraryKind = libraryKind(source)
+        if (libraryKind != null) {
+            throw RuntimeConfigurationError("${source.name} is a $libraryKind, so it can't be run. Build it with the hammer next to `$libraryKind`.")
+        }
     }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
@@ -138,7 +142,7 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
                 com.intellij.execution.RunContentExecutor(project, handler).withTitle(configuration.name).withActivateToolWindow(true).run()
             }
         })
-        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Rebuild automatically when sources or modules changed") {
+        notification.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring("Rebuild automatically when source or modules changed") {
             configuration.buildBeforeRun = BuildBeforeRun.IF_OUTDATED
         })
         notification.notify(project)
@@ -385,4 +389,11 @@ object SacRunCommands {
             else -> GeneralCommandLine("/bin/sh", "-c", script).withWorkDirectory(source.parentFile).withEnvironmentOf(configuration)
         }
     }
+}
+
+/** "module" or "class" when [source] declares one (sac2c builds a library from it, not a program), else null. */
+internal fun libraryKind(source: File): String? {
+    val lines = runCatching { source.readLines() }.getOrNull() ?: return null
+    val declaration = org.sacbase.jetbrains.compiler.SourceFlags.moduleLine(lines)?.let { lines[it] } ?: return null
+    return if (declaration.trimStart().startsWith("class")) "class" else "module"
 }
