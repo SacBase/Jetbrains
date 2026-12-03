@@ -56,11 +56,11 @@ default), **if source or modules changed** (the `.sac` file, or a module or clas
 according to `sac2c -M`, is newer than the program), or always. When Run starts a program older than
 its source or modules, the console says so and a balloon offers **Build and run**. Build (the hammer)
 recompiles without running. The program and its generated C stay in the output directory (default
-`.sac-build/` next to the source file), so Rerun and the debugger can use them.
+`.sac_build/` next to the source file), so Rerun and the debugger can use them.
 
 Debug compiles with `-g` and starts the program under CLion's bundled LLDB. sac2c does not map the
 generated C back to `.sac` lines, so breakpoints on `.sac` lines do not stop; you step through the
-generated C (`.sac-build/<name>.c`, where you can also set breakpoints), see the stack and inspect
+generated C (`.sac_build/<name>.c`, where you can also set breakpoints), see the stack and inspect
 variables, and a crash stops in the debugger.
 
 Settings live in **Settings → Languages & Frameworks → SaC** (node/sac2c paths, backend, extra

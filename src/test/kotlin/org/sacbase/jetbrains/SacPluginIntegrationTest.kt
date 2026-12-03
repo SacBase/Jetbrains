@@ -924,7 +924,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         configuration.sac2cFlags = "-check tc"
         configuration.programArguments = "one 'two words'"
         assertEquals(
-            listOf("-noprelude", "-check", "tc", "-o", ".sac-build/prog", "prog.sac"),
+            listOf("-noprelude", "-check", "tc", "-o", ".sac_build/prog", "prog.sac"),
             org.sacbase.jetbrains.run.SacRunCommands.sac2cArgs(configuration, debug = false, local = true),
         )
         assertTrue(org.sacbase.jetbrains.run.SacRunCommands.sac2cArgs(configuration, debug = true, local = true).contains("-g"))
@@ -945,8 +945,8 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         ).runProcess(180_000)
         println("Run configuration output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
         assertEquals("program exit code should pass through", 4, output.exitCode)
-        assertTrue(output.stdout.contains("=== Running ./.sac-build/prog ==="))
-        assertTrue("program kept for debugging", java.io.File(source.parent.path, ".sac-build/prog").canExecute())
+        assertTrue(output.stdout.contains("=== Running ./.sac_build/prog ==="))
+        assertTrue("program kept for debugging", java.io.File(source.parent.path, ".sac_build/prog").canExecute())
 
         // Run again after editing the source: the existing program runs, with a note, nothing is rebuilt...
         val edited = java.io.File(source.path)
@@ -1004,7 +1004,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         println("Debug exit code: $exitCode, debug process: $debugProcess")
         assertTrue("runs under the native debugger: $debugProcess", debugProcess is com.jetbrains.cidr.execution.debugger.CidrLocalDebugProcess)
         assertEquals(5, exitCode)
-        assertTrue("built with -g", java.io.File(source.parent.path, ".sac-build/dbg").canExecute())
+        assertTrue("built with -g", java.io.File(source.parent.path, ".sac_build/dbg").canExecute())
     }
 
     fun testBuildCompilesWithoutRunning() {
@@ -1014,7 +1014,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         val output = com.intellij.execution.process.CapturingProcessHandler(org.sacbase.jetbrains.run.SacBuild.commandLine(configuration)).runProcess(180_000)
         println("Build output (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
         assertEquals("sac2c succeeds; the program (exit code 7) is not run", 0, output.exitCode)
-        assertTrue(java.io.File(source.parent.path, ".sac-build/me").canExecute())
+        assertTrue(java.io.File(source.parent.path, ".sac_build/me").canExecute())
 
         com.intellij.execution.RunManager.getInstance(fixture.project).selectedConfiguration = settings
         val action = com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("org.sacbase.sac.BuildSelected")
@@ -1079,7 +1079,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
             println("Run with $mode (exit ${output.exitCode}): ${output.stdout}${output.stderr}")
             return output
         }
-        val program = java.io.File(source.parent.path, ".sac-build/main")
+        val program = java.io.File(source.parent.path, ".sac_build/main")
         val past = System.currentTimeMillis() - 60_000
         java.io.File(source.path).setLastModified(past - 60_000)
         // The libraries were just built; make them older than the program will be.
@@ -1150,7 +1150,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertEquals(0, output.exitCode)
         val dir = java.io.File(source.parent.path)
         assertTrue("library goes to host/ next to the source", java.io.File(dir, "host").isDirectory)
-        assertFalse("no .sac-build for a class", java.io.File(dir, ".sac-build").exists())
+        assertFalse("no .sac_build for a class", java.io.File(dir, ".sac_build").exists())
 
         // No Run or Debug for a class: no runner takes it, and the toolbar hides the disabled buttons.
         val run = com.intellij.execution.executors.DefaultRunExecutor.EXECUTOR_ID

@@ -163,7 +163,7 @@ class SacRunConfiguration(project: Project, factory: ConfigurationFactory, name:
     }
 
     companion object {
-        const val DEFAULT_OUTPUT_DIRECTORY = ".sac-build"
+        const val DEFAULT_OUTPUT_DIRECTORY = ".sac_build"
 
         val DEBUG_SUPPORT: ExtensionPointName<SacDebugSupport> = ExtensionPointName.create("org.sacbase.sac.debugSupport")
     }
