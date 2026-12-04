@@ -272,3 +272,9 @@ extension's `docs/` next to the plugin jar.
 the VS Code extension implements on the client side (formatting, outline, references, hover and
 definition fallbacks). If those move into the upstream server, the JetBrains entry can shrink to
 the upstream file, and VS Code would get them over LSP as well.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The plugin bundles code, the grammar, snippets and docs from the
+[SaC VS Code extension](https://github.com/SacBase/vscode) (MIT, Luuk Kablan); its license ships in
+the plugin under `licenses/`.

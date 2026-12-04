@@ -344,6 +344,12 @@ fun org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask.addSacResour
         into("$pluginDirName/docs")
         exclude("private/**")
     }
+    // The plugin's license, and the VS Code extension's (MIT), whose code and docs are bundled.
+    from(project.file("LICENSE")) { into("$pluginDirName/licenses") }
+    from(sacVscodeDir.resolve("LICENSE.md")) {
+        into("$pluginDirName/licenses")
+        rename { "sac-vscode-LICENSE.md" }
+    }
 }
 
 tasks {
