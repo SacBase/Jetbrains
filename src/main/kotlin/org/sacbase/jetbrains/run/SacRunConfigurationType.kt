@@ -44,7 +44,7 @@ class SacRunConfigurationOptions : LocatableRunConfigurationOptions() {
     var useSourceFlags by property(true)
 
     /** When Run compiles first: one of [BuildBeforeRun]'s ids. */
-    var buildBeforeRun by string(BuildBeforeRun.IF_MISSING.id)
+    var buildBeforeRun by string(BuildBeforeRun.IF_OUTDATED.id)
 
     var programArguments by string("")
 
@@ -70,6 +70,6 @@ enum class BuildBeforeRun(val id: String, val label: String) {
     override fun toString(): String = label
 
     companion object {
-        fun of(id: String?): BuildBeforeRun = entries.firstOrNull { it.id == id } ?: IF_MISSING
+        fun of(id: String?): BuildBeforeRun = entries.firstOrNull { it.id == id } ?: IF_OUTDATED
     }
 }

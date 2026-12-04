@@ -67,7 +67,7 @@ class SacRunSettingsEditor(private val project: Project) : SettingsEditor<SacRun
         configuration.sourceFile = sourceFile.text.trim()
         configuration.sac2cFlags = sac2cFlags.text.trim()
         configuration.useSourceFlags = useSourceFlags.isSelected
-        configuration.buildBeforeRun = buildBeforeRun.selectedItem as? BuildBeforeRun ?: BuildBeforeRun.IF_MISSING
+        configuration.buildBeforeRun = buildBeforeRun.selectedItem as? BuildBeforeRun ?: BuildBeforeRun.IF_OUTDATED
         configuration.programArguments = programArguments.text.trim()
         configuration.workingDirectory = workingDirectory.text.trim()
         configuration.envs = environment.envs

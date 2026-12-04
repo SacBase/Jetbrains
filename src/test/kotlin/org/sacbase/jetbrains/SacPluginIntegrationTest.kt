@@ -930,15 +930,20 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         assertTrue(org.sacbase.jetbrains.run.SacRunCommands.sac2cArgs(configuration, debug = true, local = true).contains("-g"))
         assertSame("the same configuration is found again", settings, org.sacbase.jetbrains.run.SacRunConfigurationProducer.settingsFor(fixture.project, source))
 
-        // Settings survive a save / load round trip.
+        assertEquals("rebuilds when source or modules changed by default", org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED, configuration.buildBeforeRun)
+        assertEquals(org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED, org.sacbase.jetbrains.run.BuildBeforeRun.of(null))
+
+        // Settings survive a save / load round trip, including a build mode other than the default.
+        configuration.buildBeforeRun = org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING
         val element = org.jdom.Element("configuration")
         configuration.writeExternal(element)
+        configuration.buildBeforeRun = org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED
         val copy = org.sacbase.jetbrains.run.SacRunConfigurationType.getInstance()
             .createTemplateConfiguration(fixture.project) as org.sacbase.jetbrains.run.SacRunConfiguration
         copy.readExternal(element)
         assertEquals("one 'two words'", copy.programArguments)
         assertEquals("-check tc", copy.sac2cFlags)
-        assertEquals("builds only when there is no program by default", org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING, copy.buildBeforeRun)
+        assertEquals("a chosen build mode is kept", org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING, copy.buildBeforeRun)
 
         val output = com.intellij.execution.process.CapturingProcessHandler(
             org.sacbase.jetbrains.run.SacRunCommands.compileAndRun(configuration),
@@ -970,7 +975,7 @@ class SacPluginIntegrationTest : UsefulTestCase() {
         edited.writeText(text.replace("return 4;", "return 11;"))
         edited.setLastModified(System.currentTimeMillis() - 60_000)
         assertEquals("always rebuilds", 11, run(org.sacbase.jetbrains.run.BuildBeforeRun.ALWAYS).exitCode)
-        configuration.buildBeforeRun = org.sacbase.jetbrains.run.BuildBeforeRun.IF_MISSING
+        configuration.buildBeforeRun = org.sacbase.jetbrains.run.BuildBeforeRun.IF_OUTDATED
 
         // Debug goes through the native debugger (Native Debugging Support is bundled with CLion).
         val runner = com.intellij.execution.runners.ProgramRunner.getRunner(com.intellij.execution.executors.DefaultDebugExecutor.EXECUTOR_ID, configuration)
