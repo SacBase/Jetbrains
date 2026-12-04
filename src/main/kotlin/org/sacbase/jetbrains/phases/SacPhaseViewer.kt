@@ -187,6 +187,9 @@ object SacPhaseViewer {
         if (!FileEditorManager.getInstance(project).isFileOpen(viewer)) {
             setText(viewer, "/* Running ${SacPhaseRunner.describeCommand(File(source.path), spec)} … */\n")
             FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, viewer), true)
+        } else if (saveFirst) {
+            // Asked for from the source (not a refresh after saving it): bring the tab to the front.
+            FileEditorManager.getInstance(project).openFile(viewer, true)
         }
         refreshPresentation(project, viewer)
 
@@ -390,8 +393,19 @@ class SacPhaseNotificationProvider : EditorNotificationProvider, DumbAware {
                         next.setHyperlinkText(if (down) "Next major" else "Next")
                     }
                 }
-                val previous = createActionLabel("Previous") { SacPhaseViewer.navigate(project, viewer, -1, major = shift) }
-                val next = createActionLabel("Next") { SacPhaseViewer.navigate(project, viewer, +1, major = shift) }
+                // HyperlinkLabel ignores Shift-clicks, so those are handled by a mouse listener.
+                val previous = createActionLabel("Previous") { if (!shift) SacPhaseViewer.navigate(project, viewer, -1) }.also { onShiftClick(it, -1) }
+                val next = createActionLabel("Next") { if (!shift) SacPhaseViewer.navigate(project, viewer, +1) }.also { onShiftClick(it, +1) }
+
+                private fun onShiftClick(label: javax.swing.JComponent, delta: Int) {
+                    label.addMouseListener(object : java.awt.event.MouseAdapter() {
+                        override fun mouseReleased(e: java.awt.event.MouseEvent) {
+                            if (e.isShiftDown && javax.swing.SwingUtilities.isLeftMouseButton(e) && label.contains(e.point)) {
+                                SacPhaseViewer.navigate(project, viewer, delta, major = true)
+                            }
+                        }
+                    })
+                }
 
                 override fun addNotify() {
                     super.addNotify()

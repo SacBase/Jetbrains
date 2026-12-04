@@ -206,6 +206,13 @@ class SacPhaseViewerIntegrationTest : UsefulTestCase() {
         assertEquals(SacPhaseSpec("tc"), SacPhaseService.getInstance(project).lastPhase)
         assertFalse("phase output is not a source for the language server", org.sacbase.jetbrains.lsp.SacLspClientDescriptor(project).isSupportedFile(viewer))
 
+        // Choosing a phase again from the source brings the tab back to the front.
+        FileEditorManager.getInstance(project).openFile(source, true)
+        assertEquals(source, FileEditorManager.getInstance(project).selectedFiles.first())
+        SacPhaseViewer.show(project, source, SacPhaseSpec("tc"), focusFunction = focus)
+        assertEquals(viewer, FileEditorManager.getInstance(project).selectedFiles.first())
+        waitUntil("tc output again") { viewer.running == null }
+
         // Next phase, with the view staying on twice.
         val list = SacPhaseRunner.phaseList(File(source.path))
         val expected = list.step(SacPhaseSpec("tc"), +1, 10)!!
@@ -231,6 +238,17 @@ class SacPhaseViewerIntegrationTest : UsefulTestCase() {
 
         // Show Last uses the remembered phase.
         assertEquals(previous, SacPhaseService.getInstance(project).lastPhase)
+
+        // Shift-clicking Next in the banner skips to the next major phase.
+        waitUntil("refresh to finish") { viewer.running == null }
+        val fileEditor = FileEditorManager.getInstance(project).getEditors(viewer).first()
+        val panel = org.sacbase.jetbrains.phases.SacPhaseNotificationProvider().collectNotificationData(project, viewer)!!.apply(fileEditor)!!
+        val nextLabel = com.intellij.util.ui.UIUtil.findComponentsOfType(panel, com.intellij.ui.HyperlinkLabel::class.java).first { it.text == "Next" }
+        nextLabel.setSize(100, 20)
+        val majorTarget = list.stepMajor(previous, +1, 10)!!
+        nextLabel.dispatchEvent(java.awt.event.MouseEvent(nextLabel, java.awt.event.MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(),
+            java.awt.event.InputEvent.SHIFT_DOWN_MASK or java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON1))
+        waitUntil("next major phase") { viewer.spec == majorTarget && viewer.running == null }
     }
 
     fun testPhaseChooserGroupsPhasesAndAsksForCyclePass() {
