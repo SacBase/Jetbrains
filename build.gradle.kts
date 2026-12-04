@@ -73,6 +73,19 @@ intellijPlatform {
     }
     buildSearchableOptions = false
 
+    // Marketplace signing and upload. Secrets come only from the environment (never from files in
+    // this repo): CERTIFICATE_CHAIN and PRIVATE_KEY hold the PEM text (or its Base64), and
+    // PRIVATE_KEY_PASSWORD the key's passphrase. scripts/with-signing-env.sh sets them from
+    // ~/.jetbrains-signing; see "Release" in the README.
+    signing {
+        certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
+        privateKey = providers.environmentVariable("PRIVATE_KEY")
+        password = providers.environmentVariable("PRIVATE_KEY_PASSWORD")
+    }
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
+    }
+
     pluginVerification {
         ides {
             val localPath = providers.gradleProperty("platformLocalPath").orNull
@@ -336,6 +349,8 @@ fun org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask.addSacResour
 tasks {
     prepareSandbox { addSacResources() }
     prepareTestSandbox { addSacResources() }
+    // The plugin reads signPlugin's zip without declaring the dependency (Gradle 9 rejects that).
+    verifyPluginSignature { dependsOn(signPlugin) }
     test {
         systemProperty("idea.log.debug.categories", "#com.intellij.platform.lsp")
     }

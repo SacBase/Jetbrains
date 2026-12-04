@@ -120,7 +120,7 @@ set ideaeditor+=main
 
 ## Install
 
-Settings → Plugins → ⚙ → **Install Plugin from Disk…** → `build/distributions/sac-jetbrains-0.0.1.zip`.
+Settings → Plugins → ⚙ → **Install Plugin from Disk…** → `build/distributions/sac-jetbrains-<version>.zip`.
 
 ## Build
 
@@ -190,6 +190,56 @@ git add vendor/vscode
 ```
 
 Then rebuild and run the tests before committing the new submodule commit.
+
+### Release to the JetBrains Marketplace
+
+Releases are signed, as the Marketplace requires
+([plugin signing](https://plugins.jetbrains.com/docs/intellij/plugin-signing.html)). Gradle reads
+the secrets only from environment variables: `CERTIFICATE_CHAIN`, `PRIVATE_KEY`,
+`PRIVATE_KEY_PASSWORD` and, for uploading, `PUBLISH_TOKEN`. The key and certificate live outside
+the repository, in `~/.jetbrains-signing`.
+
+Once, create the key and the self-signed certificate (openssl asks for the passphrase; keep a
+backup of the folder):
+
+```bash
+scripts/generate-signing-key.sh
+```
+
+Optionally store the passphrase and a Marketplace token
+([My Tokens](https://plugins.jetbrains.com/author/me/tokens)) in the login keychain, so releases
+don't ask for them:
+
+```bash
+security add-generic-password -a "$USER" -s jetbrains-plugin-signing -w
+```
+
+```bash
+security add-generic-password -a "$USER" -s jetbrains-marketplace-token -w
+```
+
+For each release:
+
+1. Set `pluginVersion` in `gradle.properties` and describe the release in `CHANGES.html`.
+2. Build, sign and check the signature (`scripts/with-signing-env.sh` sets the variables from
+   `~/.jetbrains-signing` and the keychain, or asks for the passphrase):
+
+   ```bash
+   scripts/with-signing-env.sh ./gradlew verifyPlugin signPlugin verifyPluginSignature -PplatformLocalPath="$HOME/Applications/CLion.app"
+   ```
+
+   The signed plugin is `build/distributions/sac-jetbrains-<version>-signed.zip`.
+3. Upload it. The first version of a new plugin is uploaded by hand on
+   [plugins.jetbrains.com](https://plugins.jetbrains.com/plugin/add); later versions can go up with:
+
+   ```bash
+   scripts/with-signing-env.sh ./gradlew publishPlugin -PplatformLocalPath="$HOME/Applications/CLion.app"
+   ```
+
+4. Tag the release (`git tag v<version>`) and push the tag.
+
+The certificate is valid for a year (`CERT_DAYS` changes that when generating it). When it
+expires, signing fails: move the old files away and run `scripts/generate-signing-key.sh` again.
 
 ## Layout
 

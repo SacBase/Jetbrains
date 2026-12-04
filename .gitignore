@@ -23,3 +23,11 @@ out/
 
 # Logs
 *.log
+
+# Plugin signing secrets (they belong in ~/.jetbrains-signing, never here)
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+.env
