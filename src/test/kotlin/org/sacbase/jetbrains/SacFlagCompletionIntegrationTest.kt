@@ -175,6 +175,43 @@ class SacFlagCompletionIntegrationTest : UsefulTestCase() {
         assertFalse(strings.contains("-check"))
     }
 
+    fun testHelpIsAskedAgainWhenSac2cOrLibsac2cIsRebuilt() {
+        // A fake sac2c: a launcher that prints help.txt, with a libsac2c next to it, behind a symlink.
+        val install = com.intellij.openapi.util.io.FileUtil.createTempDirectory("fake-sac2c", null, true)
+        val launcher = File(install, "sac2c_p")
+        launcher.writeText("#!/bin/sh\n[ \"$1 $2\" = \"-h all\" ] && cat '${install.path}/help.txt'\nexit 0\n")
+        launcher.setExecutable(true)
+        val library = File(install, "libsac2c_p.dylib").apply { writeText("v1") }
+        val help = File(install, "help.txt")
+        help.writeText("GENERAL COMPILER OPTIONS:\n\n    -first          The first flag.\n")
+        val link = File(install, "bin/sac2c").apply { parentFile.mkdirs() }
+        java.nio.file.Files.createSymbolicLink(link.toPath(), launcher.toPath())
+
+        val settings = SacSettings.getInstance().state
+        val previous = settings.compilerPath
+        settings.compilerPath = link.path
+        try {
+            val source = File(fixture.addFileToProject("fake.sac", "int main()\n{\n    return 0;\n}\n").virtualFile.path)
+            assertNotNull(Sac2cHelp.options(source).option("-first"))
+
+            // Cached: a new help text alone is not read.
+            help.writeText("GENERAL COMPILER OPTIONS:\n\n    -second         The second flag.\n")
+            assertNotNull(Sac2cHelp.options(source).option("-first"))
+
+            // Rebuilding only libsac2c (the launcher untouched) is noticed.
+            library.writeText("v2, rebuilt")
+            library.setLastModified(library.lastModified() + 5_000)
+            assertNotNull("help read again after libsac2c changed", Sac2cHelp.options(source).option("-second"))
+
+            // And so is rebuilding the launcher.
+            help.writeText("GENERAL COMPILER OPTIONS:\n\n    -third          The third flag.\n")
+            launcher.setLastModified(launcher.lastModified() + 10_000)
+            assertNotNull("help read again after sac2c changed", Sac2cHelp.options(source).option("-third"))
+        } finally {
+            settings.compilerPath = previous
+        }
+    }
+
     /** Completion at the caret in a file on disk; with [single] the only item was inserted and the token is returned. */
     private fun complete(path: String, text: String, single: Boolean = false): List<String> {
         val caret = text.indexOf("<caret>")

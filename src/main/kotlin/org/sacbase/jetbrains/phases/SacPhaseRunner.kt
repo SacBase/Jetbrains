@@ -6,6 +6,7 @@ import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.execution.process.ProcessOutput
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.util.io.FileUtil
+import org.sacbase.jetbrains.compiler.Sac2cBinary
 import org.sacbase.jetbrains.compiler.Sac2cCommands
 import org.sacbase.jetbrains.compiler.Sac2cCommands.inDirectoryOf
 import org.sacbase.jetbrains.compiler.SourceFlags
@@ -46,9 +47,12 @@ object SacPhaseRunner {
 
     private val backend: String get() = SacSettings.getInstance().state.executionBackend ?: "local"
 
+    /**
+     * The sac2c used for [source] as a cache key: for a local sac2c its launcher and libsac2c
+     * (path, size, modification time), so rebuilding sac2c, or only libsac2c, invalidates caches.
+     */
     internal fun sac2cIdentity(source: File): String = if (backend == "local") {
-        val sac2c = File(Sac2cCommands.localSac2c(source))
-        "local|${sac2c.path}|${sac2c.lastModified()}"
+        "local|" + Sac2cBinary.identity(File(Sac2cCommands.localSac2c(source)))
     } else {
         "$backend|${Sac2cCommands.remoteSac2c()}|${SacSettings.getInstance().state.dockerImage}|${SacSettings.getInstance().state.wslDistribution}"
     }

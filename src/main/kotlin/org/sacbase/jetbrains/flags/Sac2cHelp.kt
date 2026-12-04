@@ -35,7 +35,8 @@ object Sac2cHelp {
      * `sac2c -h features`) and the files next to it, and `~/.sac2crc` (a file or a folder).
      */
     fun targets(source: File, indicator: ProgressIndicator? = null): List<String> {
-        val key = SacPhaseRunner.sac2cIdentity(source)
+        // ~/.sac2crc can change without sac2c changing.
+        val key = SacPhaseRunner.sac2cIdentity(source) + "|" + userRcStamp()
         targets[key]?.let { return it }
         val listed = runCatching { SacPhaseRunner.run(SacPhaseRunner.command(source, listOf("-completions", "targets")), indicator) }.getOrNull()
         val names = if (listed != null && listed.exitCode == 0 && listed.stdout.isNotBlank() && TARGET_NAMES.matches(listed.stdout.trim())) {
@@ -53,6 +54,12 @@ object Sac2cHelp {
     private val TARGET_NAMES = Regex("""[\w.+-]+(\s+[\w.+-]+)*""")
     private val RC_PATH = Regex("""path to sac2crc:\s*(\S+)""")
     private val TARGET_LINE = Regex("""^\s*target\s+([A-Za-z_][\w.+-]*)""", RegexOption.MULTILINE)
+
+    private fun userRcStamp(): String {
+        val home = File(System.getProperty("user.home"), ".sac2crc")
+        val files = if (home.isDirectory) home.listFiles().orEmpty().sortedBy { it.name } else listOf(home)
+        return files.joinToString(";") { "${it.name}:${it.length()}:${it.lastModified()}" }
+    }
 
     private fun rcFiles(features: String): List<File> {
         val files = mutableListOf<File>()
