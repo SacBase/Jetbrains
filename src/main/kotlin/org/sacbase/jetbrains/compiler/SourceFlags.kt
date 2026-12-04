@@ -53,6 +53,22 @@ object SourceFlags {
         return flags
     }
 
+    private val BARE_FLAGS_START = Regex("""^\s*//\s*(-.*)$""")
+
+    /**
+     * Column where the flags of line [index] start when that line holds flags: a `// sac2c:` line
+     * (anywhere, so flags can be written before `main` is), a `SAC_TEST|SAC2C_FLAGS` line, or a
+     * `// -flag` line in the comment block above `main` / `module`. Null for other lines.
+     */
+    fun flagsColumn(lines: List<String>, index: Int): Int? {
+        val line = lines.getOrNull(index) ?: return null
+        (FLAGS_COMMENT.find(line) ?: SAC_TEST_FLAGS.find(line))?.let { return it.groups[1]!!.range.first }
+        val bare = BARE_FLAGS_START.find(line) ?: return null
+        val declaration = mainLine(lines) ?: moduleLine(lines) ?: return null
+        if (index >= declaration || (index until declaration).any { !lines[it].trimStart().startsWith("//") }) return null
+        return bare.groups[1]!!.range.first
+    }
+
     private fun split(value: String): List<String> =
         ParametersListUtil.parse(value.trim()).filterNot { it.contains("$(") || it.isBlank() }
 }

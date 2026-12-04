@@ -48,6 +48,14 @@ A comment line that holds nothing but flags (`// -check sp -b sim:ivs`) counts a
 the sac2c test suite (`// SAC_TEST|SAC2C_FLAGS += …`) are picked up too. These flags are
 added after the **Extra sac2c arguments** setting; diagnostics do not use them.
 
+These lines complete as you type. Flag names come from `sac2c -h all` of the configured sac2c
+(cached per binary), with the help section and first sentence in the list and the whole help text
+in Quick Documentation. Values complete too: phases for `-b`, `-printstart` and `-printstop` (from
+`sac2c -h break` with the line's other flags, so `-check s` adds `sim:ivs`), the file's functions
+for `-printfun`, letters not yet given for `-check`, `-trace`, `-profile` and other masks,
+optimisations for `-no` / `-do` (also written onto the flag, `-nocf`), the choices the help lists
+(`-mt_bind`, `-specmode`, `-O`, `-d`, …), targets for `-target` and folders for `-I`, `-L`, `-T`.
+
 ### Run configurations
 
 A SaC run configuration stores the `.sac` file (absolute or relative to the project root), extra
@@ -191,6 +199,7 @@ language-server/        JetBrains entry point of the language server (TypeScript
   build.mjs             esbuild bundle of src/ + vendor/vscode/src
 src/main/kotlin/        plugin: LSP client descriptor, TextMate bundle provider, settings, actions
   phases/               sac2c phase viewer (-h break parser, cached -b runs, tab, chooser, diff)
+  flags/                completion in `// sac2c:` lines (-h all parser, values, documentation)
 src/test/kotlin/        headless CLion tests (server start, diagnostics, formatting, hover,
                         definition, structure view, highlighting, compile + run); the stdlib
                         tests use ../Stdlib (or -Dsac.stdlib.dir) and skip when it is not built

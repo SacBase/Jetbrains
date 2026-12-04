@@ -16,6 +16,7 @@
       <li>Code folding for functions, with-loops and comments</li>
       <li>Spell checking and TODO / FIXME highlighting in comments (also in the TODO tool window)</li>
       <li>Compile and run actions (local, WSL or Docker backend)</li>
+      <li>Completion of sac2c flags in <code>// sac2c: …</code> comments, with the help text of each flag, and of their values: phases for <code>-b</code>, functions for <code>-printfun</code>, <code>-check</code> letters, optimisations, targets and more</li>
       <li>sac2c phase viewer: the program after any compiler phase or optimisation cycle pass (<code>-b</code>) in a read-only tab, with next / previous phase, diff between phases and save</li>
       <li>SaC run configurations: source file, sac2c flags, program arguments; Run, and Debug with LLDB in CLion</li>
     </ul>
@@ -54,6 +55,11 @@
         <editorTabTitleProvider implementation="org.sacbase.jetbrains.phases.SacPhaseTabTitleProvider"/>
         <editorNotificationProvider implementation="org.sacbase.jetbrains.phases.SacPhaseNotificationProvider"/>
         <actionPromoter implementation="org.sacbase.jetbrains.phases.SacPhaseActionPromoter"/>
+        <!-- sac2c flags and their values in `// sac2c: …` comments. -->
+        <completion.contributor language="any" order="first" implementationClass="org.sacbase.jetbrains.flags.SacFlagCompletionContributor"/>
+        <lookup.charFilter implementation="org.sacbase.jetbrains.flags.SacFlagCharFilter" order="first"/>
+        <typedHandler implementation="org.sacbase.jetbrains.flags.SacFlagTypedHandler" order="first"/>
+        <platform.backend.documentation.lookupElementTargetProvider implementation="org.sacbase.jetbrains.flags.SacFlagDocumentationProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij.textmate">

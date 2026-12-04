@@ -46,14 +46,14 @@ object SacPhaseRunner {
 
     private val backend: String get() = SacSettings.getInstance().state.executionBackend ?: "local"
 
-    private fun sac2cIdentity(source: File): String = if (backend == "local") {
+    internal fun sac2cIdentity(source: File): String = if (backend == "local") {
         val sac2c = File(Sac2cCommands.localSac2c(source))
         "local|${sac2c.path}|${sac2c.lastModified()}"
     } else {
         "$backend|${Sac2cCommands.remoteSac2c()}|${SacSettings.getInstance().state.dockerImage}|${SacSettings.getInstance().state.wslDistribution}"
     }
 
-    private fun command(source: File, args: List<String>): GeneralCommandLine = when (backend) {
+    internal fun command(source: File, args: List<String>): GeneralCommandLine = when (backend) {
         "wsl" -> Sac2cCommands.inWsl(source, listOf(Sac2cCommands.remoteSac2c()) + args)
         "docker" -> Sac2cCommands.inDocker(source, listOf(Sac2cCommands.remoteSac2c()) + args)
         else -> GeneralCommandLine(listOf(Sac2cCommands.localSac2c(source)) + args).inDirectoryOf(source)
@@ -64,8 +64,11 @@ object SacPhaseRunner {
      * flags). The list depends on the flags: `-check s` adds `sim:ivs`, for instance.
      */
     @Throws(ExecutionException::class)
-    fun phaseList(source: File, indicator: ProgressIndicator? = null): SacPhaseList {
-        val flags = flags(source)
+    fun phaseList(source: File, indicator: ProgressIndicator? = null): SacPhaseList = phaseList(source, flags(source), indicator)
+
+    /** The phase list for [flags] instead of the saved file's flags (completion in the flag comment while it is edited). */
+    @Throws(ExecutionException::class)
+    fun phaseList(source: File, flags: List<String>, indicator: ProgressIndicator?): SacPhaseList {
         val key = sac2cIdentity(source) + "|" + flags.joinToString("\u0000")
         phaseLists[key]?.let { return it }
         val output = run(command(source, flags + listOf("-h", "break")), indicator)
@@ -78,8 +81,11 @@ object SacPhaseRunner {
     }
 
     /** Flags for [source] without options that would change what a break prints or where output goes. */
-    fun flags(source: File): List<String> {
-        val all = SacSettings.getInstance().extraArgs + Sac2cCommands.sourceFlags(source)
+    fun flags(source: File): List<String> = flags(Sac2cCommands.sourceFlags(source))
+
+    /** IDE extra arguments plus [sourceFlags], without options that would change what a break prints or where output goes. */
+    fun flags(sourceFlags: List<String>): List<String> {
+        val all = SacSettings.getInstance().extraArgs + sourceFlags
         val result = mutableListOf<String>()
         var skipNext = false
         for (arg in all) {
@@ -154,7 +160,7 @@ object SacPhaseRunner {
         }
     }
 
-    private fun run(commandLine: GeneralCommandLine, indicator: ProgressIndicator?): ProcessOutput {
+    internal fun run(commandLine: GeneralCommandLine, indicator: ProgressIndicator?): ProcessOutput {
         val handler = CapturingProcessHandler(commandLine)
         return if (indicator != null) handler.runProcessWithProgressIndicator(indicator, TIMEOUT_MS) else handler.runProcess(TIMEOUT_MS)
     }

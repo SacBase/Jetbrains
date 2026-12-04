@@ -178,11 +178,22 @@ object SacFunctions {
     private val NAME_BEFORE_PAREN = Regex("""(?:[A-Za-z_]\w*::)?([A-Za-z_]\w*|[-+*/%<>=!&|^~]+)\s*\(""")
     private val KEYWORDS = setOf("if", "while", "for", "do", "with", "return", "switch")
 
+    /** A top-level function definition: its name and the range from its header to its closing brace. */
+    data class FunctionRange(val name: String, val start: Int, val end: Int)
+
     /**
      * Name of the top-level function whose header or body contains [offset] in SaC [text], or
      * null outside functions. Comments, strings and characters are skipped when matching braces.
      */
-    fun enclosingFunction(text: String, offset: Int): String? {
+    fun enclosingFunction(text: String, offset: Int): String? =
+        functionRanges(text).lastOrNull { offset in it.start..it.end }?.name
+
+    /** Names of the functions defined in SaC [text], in order, each once. */
+    fun definedFunctions(text: String): List<String> = functionRanges(text).map { it.name }.distinct()
+
+    /** Top-level function definitions in [text]; an unfinished one at the end runs to the end of the text. */
+    fun functionRanges(text: String): List<FunctionRange> {
+        val result = mutableListOf<FunctionRange>()
         var depth = 0
         var headerStart = 0
         var functionStart = -1
@@ -221,7 +232,7 @@ object SacFunctions {
                 c == '}' -> {
                     depth = (depth - 1).coerceAtLeast(0)
                     if (depth == 0) {
-                        if (functionName != null && offset in functionStart..i) return functionName
+                        functionName?.let { result += FunctionRange(it, functionStart, i) }
                         functionName = null
                         headerStart = i + 1
                     }
@@ -230,8 +241,9 @@ object SacFunctions {
             }
             i++
         }
-        // Inside an unfinished function at the end of the file.
-        return if (depth > 0 && offset >= functionStart) functionName else null
+        // An unfinished function at the end of the file.
+        if (depth > 0) functionName?.let { result += FunctionRange(it, functionStart, Int.MAX_VALUE) }
+        return result
     }
 
     private fun stripComments(header: String): String =
