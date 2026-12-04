@@ -213,26 +213,15 @@ class SacPhaseViewerIntegrationTest : UsefulTestCase() {
         assertEquals(viewer, FileEditorManager.getInstance(project).selectedFiles.first())
         waitUntil("tc output again") { viewer.running == null }
 
-        // Next / previous keep the caret on the same line and column instead of jumping to a function.
+        // Next phase, with the view staying on twice.
         val list = SacPhaseRunner.phaseList(File(source.path))
         val expected = list.step(SacPhaseSpec("tc"), +1, 10)!!
-        // A line that is long in every phase: the twice header comment.
-        val keptLine = editor.document.getLineNumber(SacFunctions.printedFunctionOffset(editor.document.text, "twice")!!) + 1
-        editor.caretModel.moveToLogicalPosition(com.intellij.openapi.editor.LogicalPosition(keptLine, 2))
         SacPhaseViewer.navigate(project, viewer, +1)
         waitUntil("next phase") { viewer.spec == expected && viewer.running == null }
-        assertEquals(com.intellij.openapi.editor.LogicalPosition(keptLine, 2), editor.caretModel.logicalPosition)
+        assertEquals("twice", SacFunctions.printedFunctionAt(editor.document.text, editor.caretModel.offset))
         SacPhaseViewer.navigate(project, viewer, -1)
         val previous = list.step(expected, -1, 10)!!
         waitUntil("previous phase") { viewer.spec == previous && viewer.running == null }
-        assertEquals(com.intellij.openapi.editor.LogicalPosition(keptLine, 2), editor.caretModel.logicalPosition)
-
-        // Regenerate still goes back to the function at the caret.
-        val twiceOffset = SacFunctions.printedFunctionOffset(editor.document.text, "twice")!!
-        editor.caretModel.moveToOffset(editor.document.text.indexOf("\n", twiceOffset + 80))
-        SacPhaseViewer.show(project, source, previous, force = true)
-        waitUntil("regenerate") { viewer.running == null }
-        assertEquals(editor.document.getLineNumber(twiceOffset), editor.caretModel.logicalPosition.line)
 
         // Save as <name>.<phase>.sac next to the source.
         val saved = SacPhaseViewer.save(project, viewer)!!

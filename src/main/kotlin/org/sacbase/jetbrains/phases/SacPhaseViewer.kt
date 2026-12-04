@@ -165,8 +165,7 @@ object SacPhaseViewer {
 
     /**
      * Shows what sac2c prints after [spec] for [source] in the source's phase tab, keeping
-     * [focusFunction] (default: the function shown now) in view. With [keepPosition] (next /
-     * previous phase) the caret stays on the same line and the view does not scroll instead.
+     * [focusFunction] (default: the function shown now) in view.
      */
     fun show(
         project: Project,
@@ -175,7 +174,6 @@ object SacPhaseViewer {
         force: Boolean = false,
         focusFunction: String? = null,
         saveFirst: Boolean = true,
-        keepPosition: Boolean = false,
         onShown: (() -> Unit)? = null,
     ) {
         val viewer = SacPhaseService.getInstance(project).viewerFor(source)
@@ -184,7 +182,7 @@ object SacPhaseViewer {
         viewer.staleWhileRunning = false
         if (saveFirst) saveSource(source)
         SacPhaseService.getInstance(project).lastPhase = spec
-        val focus = if (keepPosition) null else focusFunction ?: viewerEditor(project, viewer)?.let { functionAtCaret(it) }
+        val focus = focusFunction ?: viewerEditor(project, viewer)?.let { functionAtCaret(it) }
 
         if (!FileEditorManager.getInstance(project).isFileOpen(viewer)) {
             setText(viewer, "/* Running ${SacPhaseRunner.describeCommand(File(source.path), spec)} … */\n")
@@ -200,7 +198,7 @@ object SacPhaseViewer {
         if (cached != null) {
             ApplicationManager.getApplication().executeOnPooledThread {
                 val description = runCatching { SacPhaseRunner.phaseList(file).describe(spec) }.getOrDefault(spec.value)
-                ApplicationManager.getApplication().invokeLater({ apply(project, viewer, generation, cached, description, focus, keepPosition, onShown) }, project.disposed)
+                ApplicationManager.getApplication().invokeLater({ apply(project, viewer, generation, cached, description, focus, onShown) }, project.disposed)
             }
             return
         }
@@ -215,7 +213,7 @@ object SacPhaseViewer {
             }
 
             override fun onSuccess() {
-                output?.let { apply(project, viewer, generation, it, description, focus, keepPosition, onShown) }
+                output?.let { apply(project, viewer, generation, it, description, focus, onShown) }
             }
 
             override fun onCancel() = finish(project, viewer, generation)
@@ -231,40 +229,17 @@ object SacPhaseViewer {
         })
     }
 
-    private fun apply(
-        project: Project,
-        viewer: SacPhaseFile,
-        generation: Int,
-        output: SacPhaseOutput,
-        description: String,
-        focus: String?,
-        keepPosition: Boolean,
-        onShown: (() -> Unit)?,
-    ) {
+    private fun apply(project: Project, viewer: SacPhaseFile, generation: Int, output: SacPhaseOutput, description: String, focus: String?, onShown: (() -> Unit)?) {
         if (generation != viewer.generation) return
         viewer.spec = output.spec
         viewer.description = description
         viewer.command = output.command
         viewer.failed = !output.succeeded
-        val editorBefore = viewerEditor(project, viewer)
-        val position = editorBefore?.takeIf { keepPosition }?.let { it.caretModel.logicalPosition to it.scrollingModel.verticalScrollOffset }
         setText(viewer, output.displayText)
         finish(project, viewer, generation)
         viewerEditor(project, viewer)?.let { editor ->
-            if (position != null) {
-                // Same line and column (clamped to the new text), same scroll position.
-                val document = editor.document
-                val line = position.first.line.coerceIn(0, (document.lineCount - 1).coerceAtLeast(0))
-                val lineLength = if (document.lineCount == 0) 0 else document.getLineEndOffset(line) - document.getLineStartOffset(line)
-                editor.caretModel.moveToLogicalPosition(LogicalPosition(line, position.first.column.coerceAtMost(lineLength)))
-                editor.selectionModel.removeSelection()
-                editor.scrollingModel.disableAnimation()
-                editor.scrollingModel.scrollVertically(position.second)
-                editor.scrollingModel.enableAnimation()
-            } else {
-                val offset = focus?.let { SacFunctions.printedFunctionOffset(output.text, it) }?.let { it + (output.displayText.length - output.text.length) }
-                scrollTo(editor, offset ?: 0)
-            }
+            val offset = focus?.let { SacFunctions.printedFunctionOffset(output.text, it) }?.let { it + (output.displayText.length - output.text.length) }
+            scrollTo(editor, offset ?: 0)
         }
         onShown?.invoke()
     }
@@ -319,13 +294,14 @@ object SacPhaseViewer {
     /** Shows the stage [delta] steps away from the one in [viewer]. */
     fun navigate(project: Project, viewer: SacPhaseFile, delta: Int, major: Boolean = false) {
         val current = viewer.running ?: viewer.spec ?: return
+        val focus = viewerEditor(project, viewer)?.let { functionAtCaret(it) }
         withPhaseList(project, viewer.source) { list ->
             val passes = SacPhaseRunner.maxPasses(File(viewer.source.path))
             val next = if (major) list.stepMajor(current, delta, passes) else list.step(current, delta, passes)
             if (next == null) {
                 notify(project, if (delta > 0) "${current.value} is the last phase." else "${current.value} is the first phase.", NotificationType.INFORMATION)
             } else {
-                show(project, viewer.source, next, keepPosition = true)
+                show(project, viewer.source, next, focusFunction = focus)
             }
         }
     }
