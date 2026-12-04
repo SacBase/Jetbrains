@@ -100,6 +100,13 @@ Results are cached by file contents, flags, sac2c binary and phase, so switching
 saving the source runs the phase of an open tab again. The libraries of used modules are not part
 of the cache key: use Regenerate after rebuilding one.
 
+IdeaVim leaves tabs that are not backed by a file (like the phase tab) alone by default. To use Vim
+motions and `/` search there, add this to `~/.ideavimrc` (editing stays blocked, the tab is read-only):
+
+```vim
+set ideaeditor+=main
+```
+
 ## Requirements
 
 - CLion 2026.3 or another JetBrains IDE of build 263+ (the plugin only uses platform APIs).
