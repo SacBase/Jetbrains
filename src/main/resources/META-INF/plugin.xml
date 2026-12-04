@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>org.sacbase.sac</id>
     <name>SaC (Single Assignment C) Language Support</name>
-    <vendor url="https://github.com/SacBase">SacBase</vendor>
+    <vendor url="https://github.com/SacBase" email="info@sac-home.org">SacBase</vendor>
 
     <description><![CDATA[
     Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
