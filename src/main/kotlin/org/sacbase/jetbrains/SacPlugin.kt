@@ -28,4 +28,7 @@ object SacPlugin {
         get() = installPath.resolve("language-server").resolve("server.js")
 
     fun isSacFile(file: VirtualFile): Boolean = !file.isDirectory && file.extension.equals(SAC_EXTENSION, ignoreCase = true)
+
+    /** A tab showing sac2c's output after a phase: SaC-like text that is not a source file. */
+    fun isPhaseOutput(file: VirtualFile): Boolean = file is org.sacbase.jetbrains.phases.SacPhaseFile
 }

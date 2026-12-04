@@ -30,6 +30,7 @@ reimplemented, the plugin bundles them at build time.
 | SaC run configurations (Run → Edit Configurations → + → SaC): source file, sac2c flags, program arguments, working directory, environment; Run, and Debug with LLDB | `sac2c`; Debug needs Native Debugging Support (bundled with CLion) and the local backend |
 | Run and Build (hammer) buttons next to `main` (Run runs or debugs the file's run configuration, creating a temporary one; Build only compiles); a hammer next to Run in the toolbar builds the selected SaC run configuration; Run / Compile SaC file (context menus, Tools → SaC) | `sac2c` with the local, WSL or Docker backend; the sac2c path may be relative to the project root |
 | Generate `.sac-format` / `.sac-config` | Tools → SaC |
+| sac2c phase viewer: the program as sac2c prints it after any phase, subphase or optimisation cycle pass, in a read-only tab; next / previous phase, diff between phases, save | `sac2c -b<phase>`, phases from `sac2c -h break` (see below) |
 
 ### sac2c flags per file
 
@@ -65,6 +66,27 @@ variables, and a crash stops in the debugger.
 
 Settings live in **Settings → Languages & Frameworks → SaC** (node/sac2c paths, backend, extra
 arguments, diagnostics mode, formatter options).
+
+### sac2c phase viewer
+
+**Show sac2c Phase Output…** (Find Action, Tools → SaC, the editor's context menu; bind it in
+Settings → Keymap) lists the stages from `sac2c -h break` in compile order, grouped by phase. Type
+to filter by name or description. A cycle phase (`opt:cyc:cf`) asks for the pass, giving
+`-bopt:cyc:cf:2`; the number of passes offered follows `-maxoptcyc` (default 10). The output opens
+in a read-only tab named `foo.sac @ opt:cyc:cf:2`, scrolled to the function the caret was in.
+
+The banner above the tab has **Previous** / **Next** (also Alt+Shift+[ and Alt+Shift+]), which walk
+through the stages in order (cycle phases pass by pass) and keep the same function in view;
+**Choose…**; **Regenerate** (ignores the cache); **Diff with previous**; **Diff…**; and **Save as
+`foo.opt_cyc_cf_2.sac`** next to the source. **Show Last sac2c Phase Output** reopens the last
+chosen phase (remembered per project), and **Compare Two sac2c Phases…** shows any two phases in the
+diff viewer.
+
+sac2c runs on the saved file with the same flags as Compile (Extra sac2c arguments and the file's
+`// sac2c:` flags, without `-b`, `-o` and print options), and writes nothing next to the source.
+Results are cached by file contents, flags, sac2c binary and phase, so switching phases is instant;
+saving the source runs the phase of an open tab again. The libraries of used modules are not part
+of the cache key: use Regenerate after rebuilding one.
 
 ## Requirements
 
@@ -164,6 +186,7 @@ language-server/        JetBrains entry point of the language server (TypeScript
   src/vscodeShim.ts     tiny stand-in for the `vscode` module so shared VS Code code runs in the server
   build.mjs             esbuild bundle of src/ + vendor/vscode/src
 src/main/kotlin/        plugin: LSP client descriptor, TextMate bundle provider, settings, actions
+  phases/               sac2c phase viewer (-h break parser, cached -b runs, tab, chooser, diff)
 src/test/kotlin/        headless CLion tests (server start, diagnostics, formatting, hover,
                         definition, structure view, highlighting, compile + run); the stdlib
                         tests use ../Stdlib (or -Dsac.stdlib.dir) and skip when it is not built

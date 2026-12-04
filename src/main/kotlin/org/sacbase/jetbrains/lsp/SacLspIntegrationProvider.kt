@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class SacLspIntegrationProvider : LspIntegrationProvider {
 
     override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
-        if (!SacPlugin.isSacFile(file) || !SacSettings.getInstance().state.languageServerEnabled) {
+        if (!SacPlugin.isSacFile(file) || SacPlugin.isPhaseOutput(file) || !SacSettings.getInstance().state.languageServerEnabled) {
             return
         }
 

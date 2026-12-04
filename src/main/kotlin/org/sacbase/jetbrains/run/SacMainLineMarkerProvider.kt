@@ -39,7 +39,7 @@ class SacMainLineMarkerProvider : LineMarkerProvider {
             return null
         }
         val file = element.containingFile?.virtualFile ?: return null
-        if (!SacPlugin.isSacFile(file)) {
+        if (!SacPlugin.isSacFile(file) || SacPlugin.isPhaseOutput(file)) {
             return null
         }
 

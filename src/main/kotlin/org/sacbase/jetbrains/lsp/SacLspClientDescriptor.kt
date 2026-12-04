@@ -31,7 +31,7 @@ import java.nio.file.Path
  */
 class SacLspClientDescriptor(project: Project) : ProjectWideLspClientDescriptor(project, "SaC") {
 
-    override fun isSupportedFile(file: VirtualFile): Boolean = SacPlugin.isSacFile(file)
+    override fun isSupportedFile(file: VirtualFile): Boolean = SacPlugin.isSacFile(file) && !SacPlugin.isPhaseOutput(file)
 
     override fun createCommandLine(): GeneralCommandLine {
         val node = ExecutableLocator.node(project) ?: throw ExecutionException("Node.js executable not found; configure it in Settings | Languages & Frameworks | SaC")

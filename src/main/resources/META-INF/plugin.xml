@@ -16,6 +16,7 @@
       <li>Code folding for functions, with-loops and comments</li>
       <li>Spell checking and TODO / FIXME highlighting in comments (also in the TODO tool window)</li>
       <li>Compile and run actions (local, WSL or Docker backend)</li>
+      <li>sac2c phase viewer: the program after any compiler phase or optimisation cycle pass (<code>-b</code>) in a read-only tab, with next / previous phase, diff between phases and save</li>
       <li>SaC run configurations: source file, sac2c flags, program arguments; Run, and Debug with LLDB in CLion</li>
     </ul>
     The language server is shared with the SaC VS Code extension and requires Node.js 18+.
@@ -49,6 +50,9 @@
         <notificationGroup id="SaC" displayType="BALLOON"/>
         <liveTemplateContext contextId="SAC" implementation="org.sacbase.jetbrains.templates.SacTemplateContextType"/>
         <defaultLiveTemplates file="/liveTemplates/SaC.xml"/>
+        <!-- sac2c phase viewer: output after a -b break in a read-only tab. -->
+        <editorTabTitleProvider implementation="org.sacbase.jetbrains.phases.SacPhaseTabTitleProvider"/>
+        <editorNotificationProvider implementation="org.sacbase.jetbrains.phases.SacPhaseNotificationProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij.textmate">
@@ -69,6 +73,35 @@
         <action id="org.sacbase.sac.NewFile" class="org.sacbase.jetbrains.actions.NewSacFileAction">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>
+        <!-- sac2c phase viewer. All are in Find Action; bind them in Settings | Keymap. -->
+        <action id="org.sacbase.sac.phases.Show" class="org.sacbase.jetbrains.phases.ShowSacPhaseAction"
+                text="Show sac2c Phase Output..." description="Choose a sac2c phase and show the program as sac2c prints it after that phase (-b break)"
+                icon="AllIcons.Actions.ShowCode"/>
+        <action id="org.sacbase.sac.phases.ShowLast" class="org.sacbase.jetbrains.phases.ShowLastSacPhaseAction"
+                text="Show Last sac2c Phase Output" description="Show the sac2c output after the last chosen phase for the current file"/>
+        <action id="org.sacbase.sac.phases.Diff" class="org.sacbase.jetbrains.phases.DiffSacPhasesAction"
+                text="Compare Two sac2c Phases..." description="Show the difference between the sac2c output after two phases"
+                icon="AllIcons.Actions.Diff"/>
+        <action id="org.sacbase.sac.phases.Next" class="org.sacbase.jetbrains.phases.NextSacPhaseAction"
+                text="Next sac2c Phase" description="Show the output after the next sac2c phase" icon="AllIcons.Actions.Forward">
+            <keyboard-shortcut keymap="$default" first-keystroke="alt shift CLOSE_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="alt shift CLOSE_BRACKET"/>
+        </action>
+        <action id="org.sacbase.sac.phases.Previous" class="org.sacbase.jetbrains.phases.PreviousSacPhaseAction"
+                text="Previous sac2c Phase" description="Show the output after the previous sac2c phase" icon="AllIcons.Actions.Back">
+            <keyboard-shortcut keymap="$default" first-keystroke="alt shift OPEN_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="alt shift OPEN_BRACKET"/>
+        </action>
+        <action id="org.sacbase.sac.phases.Regenerate" class="org.sacbase.jetbrains.phases.RegenerateSacPhaseAction"
+                text="Regenerate sac2c Phase Output" description="Run sac2c again for the shown phase, ignoring the cache"
+                icon="AllIcons.Actions.Refresh"/>
+        <action id="org.sacbase.sac.phases.Save" class="org.sacbase.jetbrains.phases.SaveSacPhaseAction"
+                text="Save sac2c Phase Output" description="Save the shown phase output next to the source as Name.phase.sac"
+                icon="AllIcons.Actions.MenuSaveall"/>
+        <action id="org.sacbase.sac.phases.DiffPrevious" class="org.sacbase.jetbrains.phases.DiffWithPreviousSacPhaseAction"
+                text="Compare With Previous sac2c Phase" description="Show what the shown phase changed compared to the phase before it"
+                icon="AllIcons.Actions.Diff"/>
+
         <group id="org.sacbase.sac.ToolsMenu" text="SaC" popup="true" icon="/icons/sac.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
             <action id="org.sacbase.sac.RunFile" class="org.sacbase.jetbrains.actions.RunSacFileAction"
@@ -77,6 +110,10 @@
             <action id="org.sacbase.sac.CompileFile" class="org.sacbase.jetbrains.actions.CompileSacFileAction"
                     text="Compile SaC File" description="Compile the selected .sac file with sac2c"
                     icon="AllIcons.Actions.Compile"/>
+            <separator/>
+            <reference ref="org.sacbase.sac.phases.Show"/>
+            <reference ref="org.sacbase.sac.phases.ShowLast"/>
+            <reference ref="org.sacbase.sac.phases.Diff"/>
             <separator/>
             <action id="org.sacbase.sac.GenerateFormatConfig" class="org.sacbase.jetbrains.actions.GenerateFormatConfigAction"
                     text="Generate .sac-format File" description="Create a default .sac-format file in the project root"/>
@@ -88,6 +125,7 @@
             <separator/>
             <reference ref="org.sacbase.sac.RunFile"/>
             <reference ref="org.sacbase.sac.CompileFile"/>
+            <reference ref="org.sacbase.sac.phases.Show"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         </group>
