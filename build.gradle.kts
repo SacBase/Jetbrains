@@ -67,8 +67,9 @@ intellijPlatform {
     pluginConfiguration {
         ideaVersion {
             sinceBuild = providers.gradleProperty("pluginSinceBuild")
-            untilBuild = provider { null }
+            untilBuild = providers.gradleProperty("pluginUntilBuild").map { it.ifBlank { null } }
         }
+        changeNotes = providers.fileContents(layout.projectDirectory.file("CHANGES.html")).asText
     }
     buildSearchableOptions = false
 

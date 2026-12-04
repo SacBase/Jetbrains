@@ -6,21 +6,21 @@
     <description><![CDATA[
     Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
     <ul>
-      <li>Syntax highlighting, brackets, comments and snippets for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
-      <li>Compiler diagnostics from <code>sac2c</code> as you save or type</li>
-      <li>Hover documentation, go to definition and find usages</li>
+      <li>Syntax highlighting, brackets, comments and snippets (Live Templates) for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
+      <li>Compiler diagnostics from <code>sac2c</code> on save or as you type; modules the file uses are rebuilt first when their source changed</li>
+      <li>Completion of local names, functions, structs, typedefs, keywords, struct fields and module symbols in <code>use</code> / <code>import</code></li>
       <li>Completion and a separate color for sac2c primitive functions (<code>_add_SxS_</code>, …)</li>
-      <li>Completion of classes, typedefs and basic types in function headers, and a color of their own for classes and typedefs</li>
-      <li>Code formatting (Reformat Code) with <code>.sac-format</code> support</li>
-      <li>Structure view</li>
-      <li>Code folding for functions, with-loops and comments</li>
+      <li><code>#pragma</code> completion: only the pragmas sac2c accepts at that place, their names, and the arguments of <code>wlcomp</code> and <code>gpukernel</code></li>
+      <li>Hover documentation and types, go to definition, find usages, and usage / overload counts above functions</li>
+      <li>Unused <code>use</code> / <code>import</code> entries greyed out, and a quick fix that adds the <code>use</code> for a function from another module</li>
+      <li>Structure view, and code folding for functions, with-loops, comments and regions</li>
       <li>Spell checking and TODO / FIXME highlighting in comments (also in the TODO tool window)</li>
-      <li>Compile and run actions (local, WSL or Docker backend)</li>
-      <li>Completion of sac2c flags in <code>// sac2c: …</code> comments, with the help text of each flag, and of their values: phases for <code>-b</code>, functions for <code>-printfun</code>, <code>-check</code> letters, optimisations, targets and more</li>
-      <li>sac2c phase viewer: the program after any compiler phase or optimisation cycle pass (<code>-b</code>) in a read-only tab, with next / previous phase, diff between phases and save</li>
-      <li>SaC run configurations: source file, sac2c flags, program arguments; Run, and Debug with LLDB in CLion</li>
+      <li>sac2c flags written in the comment above <code>main</code>, <code>module</code> or <code>class</code> (<code>// sac2c: -check tc</code>) are used by Run and Build, and complete as you type, with the help text of each flag and its values: phases for <code>-b</code>, functions for <code>-printfun</code>, <code>-check</code> letters, optimisations, targets and more</li>
+      <li>sac2c phase viewer: the program as sac2c prints it after any phase, subphase or optimisation cycle pass (<code>-b</code>), in a read-only tab, with next / previous phase, diff between phases and save</li>
+      <li>SaC run configurations (source file, sac2c flags, program arguments, working directory, environment) that by default rebuild the program before running when its source, or a module or class it uses, has changed</li>
+      <li>Run and Build buttons next to <code>main</code>, and a Build button next to <code>module</code> / <code>class</code> that compiles the library; local, WSL or Docker sac2c</li>
     </ul>
-    The language server is shared with the SaC VS Code extension and requires Node.js 18+.
+    Needs <code>sac2c</code> and Node.js 18 or later. The language server is shared with the SaC VS Code extension.
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
