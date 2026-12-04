@@ -80,8 +80,8 @@ through the stages in order (cycle phases pass by pass) and keep the same functi
 Shift and they become **Previous major** / **Next major** (also Ctrl+Shift+[ and Ctrl+Shift+]),
 which jump to the first stage of the previous / next major phase; each optimisation cycle counts
 as a major phase of its own. The rest of the banner:
-**Choose…**; **Regenerate** (ignores the cache); **Diff with previous**; **Diff…**; and **Save as
-`foo.opt_cyc_cf_2.sac`** next to the source. **Show Last sac2c Phase Output** reopens the last
+**Choose…**; **Regenerate** (ignores the cache); **Diff with previous**; **Diff…**; and **Save**, which
+writes `foo.opt_cyc_cf_2.sac` next to the source. **Show Last sac2c Phase Output** reopens the last
 chosen phase (remembered per project), and **Compare Two sac2c Phases…** shows any two phases in the
 diff viewer.
 

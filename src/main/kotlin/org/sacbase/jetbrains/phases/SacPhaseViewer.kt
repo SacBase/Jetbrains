@@ -428,7 +428,7 @@ class SacPhaseNotificationProvider : EditorNotificationProvider, DumbAware {
                 createActionLabel("Regenerate", SacPhaseActions.REGENERATE)
                 createActionLabel("Diff with previous", SacPhaseActions.DIFF_PREVIOUS)
                 createActionLabel("Diff…", SacPhaseActions.DIFF)
-                createActionLabel("Save as ${viewer.savedName ?: "file"}", SacPhaseActions.SAVE)
+                createActionLabel("Save", SacPhaseActions.SAVE).toolTipText = viewer.savedName?.let { "Save as $it next to the source" }
             }
         }
     }
