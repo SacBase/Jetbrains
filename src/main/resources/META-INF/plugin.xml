@@ -53,6 +53,7 @@
         <!-- sac2c phase viewer: output after a -b break in a read-only tab. -->
         <editorTabTitleProvider implementation="org.sacbase.jetbrains.phases.SacPhaseTabTitleProvider"/>
         <editorNotificationProvider implementation="org.sacbase.jetbrains.phases.SacPhaseNotificationProvider"/>
+        <actionPromoter implementation="org.sacbase.jetbrains.phases.SacPhaseActionPromoter"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij.textmate">
@@ -84,13 +85,39 @@
                 icon="AllIcons.Actions.Diff"/>
         <action id="org.sacbase.sac.phases.Next" class="org.sacbase.jetbrains.phases.NextSacPhaseAction"
                 text="Next sac2c Phase" description="Show the output after the next sac2c phase" icon="AllIcons.Actions.Forward">
-            <keyboard-shortcut keymap="$default" first-keystroke="alt shift CLOSE_BRACKET"/>
-            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="alt shift CLOSE_BRACKET"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl CLOSE_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="ctrl CLOSE_BRACKET"/>
+            <!-- macOS keymaps turn the default keymap's Ctrl into Cmd, which is Back / Forward there. -->
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta CLOSE_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta CLOSE_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="ctrl CLOSE_BRACKET"/>
         </action>
         <action id="org.sacbase.sac.phases.Previous" class="org.sacbase.jetbrains.phases.PreviousSacPhaseAction"
                 text="Previous sac2c Phase" description="Show the output after the previous sac2c phase" icon="AllIcons.Actions.Back">
-            <keyboard-shortcut keymap="$default" first-keystroke="alt shift OPEN_BRACKET"/>
-            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="alt shift OPEN_BRACKET"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl OPEN_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="ctrl OPEN_BRACKET"/>
+            <!-- macOS keymaps turn the default keymap's Ctrl into Cmd, which is Back / Forward there. -->
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta OPEN_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta OPEN_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="ctrl OPEN_BRACKET"/>
+        </action>
+        <action id="org.sacbase.sac.phases.NextMajor" class="org.sacbase.jetbrains.phases.NextMajorSacPhaseAction"
+                text="Next Major sac2c Phase" description="Skip to the first stage of the next major phase (each optimisation cycle counts as one)">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift CLOSE_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="ctrl shift CLOSE_BRACKET"/>
+            <!-- macOS keymaps turn the default keymap's Ctrl into Cmd, which is Back / Forward there. -->
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta shift CLOSE_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift CLOSE_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="ctrl shift CLOSE_BRACKET"/>
+        </action>
+        <action id="org.sacbase.sac.phases.PreviousMajor" class="org.sacbase.jetbrains.phases.PreviousMajorSacPhaseAction"
+                text="Previous Major sac2c Phase" description="Skip to the first stage of the previous major phase (each optimisation cycle counts as one)">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift OPEN_BRACKET"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="ctrl shift OPEN_BRACKET"/>
+            <!-- macOS keymaps turn the default keymap's Ctrl into Cmd, which is Back / Forward there. -->
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta shift OPEN_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta shift OPEN_BRACKET" remove="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="ctrl shift OPEN_BRACKET"/>
         </action>
         <action id="org.sacbase.sac.phases.Regenerate" class="org.sacbase.jetbrains.phases.RegenerateSacPhaseAction"
                 text="Regenerate sac2c Phase Output" description="Run sac2c again for the shown phase, ignoring the cache"

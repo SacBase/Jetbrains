@@ -101,7 +101,25 @@ class SacPhaseViewerIntegrationTest : UsefulTestCase() {
         assertEquals(SacPhaseSpec("opt", "cyc"), list.step(SacPhaseSpec("opt", "cyc", last, 3), +1, 3))
         assertEquals(SacPhaseSpec("opt", "cyc", last, 1), list.step(SacPhaseSpec("opt", "cyc", first, 2), -1, 3))
         assertNull(list.step(list.timeline(3).first(), -1, 3))
+
+        // Major steps: to the first stage of the next phase; each cycle is a major phase of its own.
+        val firstOf = { phase: String -> SacPhaseSpec(phase, list.phase(SacPhaseSpec(phase))!!.subphases.first().name) }
+        assertEquals(firstOf("pre"), list.stepMajor(SacPhaseSpec("pretp", "ffc"), +1, 3))
+        assertEquals(firstOf("pretp"), list.stepMajor(SacPhaseSpec("pre", "mose"), -1, 3))
+        assertEquals("from opt into the cycle", SacPhaseSpec("opt", "cyc", first, 1), list.stepMajor(SacPhaseSpec("opt", "dfr"), +1, 3))
+        assertEquals("over all passes of the cycle", "opt", list.stepMajor(SacPhaseSpec("opt", "cyc", "cf", 2), +1, 3)!!.phase)
+        assertNotSame("cyc", list.stepMajor(SacPhaseSpec("opt", "cyc", "cf", 2), +1, 3)!!.subphase)
+        assertEquals("back to the start of opt", firstOf("opt"), list.stepMajor(SacPhaseSpec("opt", "cyc", "cf", 2), -1, 3))
+        assertEquals("tc as a whole steps like its last subphase", firstOf("exp"), list.stepMajor(SacPhaseSpec("tc"), +1, 3))
+        assertNull(list.stepMajor(list.timeline(3).last(), +1, 3))
         assertNull(list.step(list.timeline(3).last(), +1, 3))
+    }
+
+    fun testPhaseListFollowsTheFilesFlags() {
+        val plain = File(fixture.addFileToProject("plain.sac", "int main()\n{\n    return 0;\n}\n").virtualFile.path)
+        val checked = File(fixture.addFileToProject("checked.sac", "// sac2c: -check s\nint main()\n{\n    return 0;\n}\n").virtualFile.path)
+        assertFalse(SacPhaseRunner.phaseList(plain).contains(SacPhaseSpec("sim", "ivs")))
+        assertTrue("-check s enables the stack trace phase", SacPhaseRunner.phaseList(checked).contains(SacPhaseSpec("sim", "ivs")))
     }
 
     fun testParserToleratesEnabledMarkers() {
@@ -259,14 +277,24 @@ class SacPhaseViewerIntegrationTest : UsefulTestCase() {
 
     fun testPhaseActionsAreRegistered() {
         val actions = ActionManager.getInstance()
-        for (id in listOf(SacPhaseActions.SHOW, SacPhaseActions.SHOW_LAST, SacPhaseActions.NEXT, SacPhaseActions.PREVIOUS,
+        for (id in listOf(SacPhaseActions.SHOW, SacPhaseActions.SHOW_LAST, SacPhaseActions.NEXT, SacPhaseActions.PREVIOUS, SacPhaseActions.NEXT_MAJOR, SacPhaseActions.PREVIOUS_MAJOR,
             SacPhaseActions.REGENERATE, SacPhaseActions.SAVE, SacPhaseActions.DIFF, SacPhaseActions.DIFF_PREVIOUS)) {
             val action = actions.getAction(id)
             assertNotNull(id, action)
             assertFalse("$id has a name for Find Action", action.templatePresentation.text.isNullOrBlank())
         }
         val keymap = KeymapManager.getInstance().activeKeymap
-        assertTrue("next phase has a shortcut", keymap.getShortcuts(SacPhaseActions.NEXT).isNotEmpty())
+        val shortcuts = { id: String -> keymap.getShortcuts(id).map { com.intellij.openapi.keymap.KeymapUtil.getShortcutText(it) } }
+        println("Next: ${shortcuts(SacPhaseActions.NEXT)}, next major: ${shortcuts(SacPhaseActions.NEXT_MAJOR)}")
+        assertTrue(shortcuts(SacPhaseActions.NEXT).any { it.contains("]") })
+        assertTrue(shortcuts(SacPhaseActions.PREVIOUS_MAJOR).any { it.contains("[") })
+
+        // Ctrl+] also moves to the code block end; in a phase tab the phase action wins.
+        val source = fixture.addFileToProject("promote.sac", program).virtualFile
+        val viewer = SacPhaseService.getInstance(fixture.project).viewerFor(source)
+        val context = com.intellij.openapi.actionSystem.impl.SimpleDataContext.getSimpleContext(com.intellij.openapi.actionSystem.CommonDataKeys.VIRTUAL_FILE, viewer)
+        val promoted = org.sacbase.jetbrains.phases.SacPhaseActionPromoter().promote(listOf(actions.getAction("EditorCodeBlockEnd"), actions.getAction(SacPhaseActions.NEXT)), context)
+        assertEquals(listOf(actions.getAction(SacPhaseActions.NEXT)), promoted)
     }
 
     private fun waitUntil(what: String, timeoutMs: Long = 120_000, condition: () -> Boolean) {

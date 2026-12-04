@@ -20,6 +20,8 @@ object SacPhaseActions {
     const val SHOW_LAST = "org.sacbase.sac.phases.ShowLast"
     const val NEXT = "org.sacbase.sac.phases.Next"
     const val PREVIOUS = "org.sacbase.sac.phases.Previous"
+    const val NEXT_MAJOR = "org.sacbase.sac.phases.NextMajor"
+    const val PREVIOUS_MAJOR = "org.sacbase.sac.phases.PreviousMajor"
     const val REGENERATE = "org.sacbase.sac.phases.Regenerate"
     const val SAVE = "org.sacbase.sac.phases.Save"
     const val DIFF = "org.sacbase.sac.phases.Diff"
@@ -181,6 +183,29 @@ class NextSacPhaseAction : SacPhaseTabAction() {
 class PreviousSacPhaseAction : SacPhaseTabAction() {
     override fun actionPerformed(e: AnActionEvent) {
         SacPhaseViewer.navigate(e.project ?: return, viewer(e) ?: return, -1)
+    }
+}
+
+class NextMajorSacPhaseAction : SacPhaseTabAction() {
+    override fun actionPerformed(e: AnActionEvent) {
+        SacPhaseViewer.navigate(e.project ?: return, viewer(e) ?: return, +1, major = true)
+    }
+}
+
+class PreviousMajorSacPhaseAction : SacPhaseTabAction() {
+    override fun actionPerformed(e: AnActionEvent) {
+        SacPhaseViewer.navigate(e.project ?: return, viewer(e) ?: return, -1, major = true)
+    }
+}
+
+/**
+ * Ctrl+[ / Ctrl+] also move to the code block start / end in the default keymap. In a phase tab
+ * the phase actions win.
+ */
+class SacPhaseActionPromoter : com.intellij.openapi.actionSystem.ActionPromoter {
+    override fun promote(actions: List<com.intellij.openapi.actionSystem.AnAction>, context: com.intellij.openapi.actionSystem.DataContext): List<com.intellij.openapi.actionSystem.AnAction> {
+        if (CommonDataKeys.VIRTUAL_FILE.getData(context) !is SacPhaseFile) return emptyList()
+        return actions.filter { it is SacPhaseTabAction }
     }
 }
 

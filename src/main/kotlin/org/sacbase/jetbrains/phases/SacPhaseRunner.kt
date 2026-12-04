@@ -59,12 +59,16 @@ object SacPhaseRunner {
         else -> GeneralCommandLine(listOf(Sac2cCommands.localSac2c(source)) + args).inDirectoryOf(source)
     }
 
-    /** The phases of the sac2c that compiles [source], from `sac2c -h break` (cached per binary). */
+    /**
+     * The phases sac2c runs for [source], from `sac2c <flags> -h break` (cached per binary and
+     * flags). The list depends on the flags: `-check s` adds `sim:ivs`, for instance.
+     */
     @Throws(ExecutionException::class)
     fun phaseList(source: File, indicator: ProgressIndicator? = null): SacPhaseList {
-        val key = sac2cIdentity(source)
+        val flags = flags(source)
+        val key = sac2cIdentity(source) + "|" + flags.joinToString("\u0000")
         phaseLists[key]?.let { return it }
-        val output = run(command(source, listOf("-h", "break")), indicator)
+        val output = run(command(source, flags + listOf("-h", "break")), indicator)
         val list = SacPhaseList.parse(output.stdout)
         if (list.isEmpty()) {
             throw ExecutionException("Could not read the phase list from `sac2c -h break` (exit code ${output.exitCode}).\n${output.stderr.take(2000)}")

@@ -103,6 +103,26 @@ class SacPhaseList(val phases: List<Phase>) {
         return timeline.getOrNull(index + delta)
     }
 
+    /**
+     * The "major phase" of a stage for skipping: its phase, except that each optimisation cycle
+     * (all passes and its end) is a major phase of its own.
+     */
+    private fun majorKey(spec: SacPhaseSpec): String =
+        if (spec.cyclePhase != null || subphase(spec)?.isCycle == true) "${spec.phase}:${spec.subphase}" else spec.phase
+
+    /**
+     * The first stage of the major phase [delta] major phases after (or before) the one holding
+     * [spec]. A phase interrupted by a cycle (opt before and after `cyc`) counts as two.
+     */
+    fun stepMajor(spec: SacPhaseSpec, delta: Int, maxPasses: Int): SacPhaseSpec? {
+        val timeline = timeline(maxPasses)
+        val start = step(spec, 0, maxPasses)?.let { timeline.indexOf(it) } ?: return null
+        // First index of each run of stages with the same major key.
+        val groupStarts = timeline.indices.filter { it == 0 || majorKey(timeline[it]) != majorKey(timeline[it - 1]) }
+        val group = groupStarts.indexOfLast { it <= start }
+        return groupStarts.getOrNull(group + delta)?.let { timeline[it] }
+    }
+
     companion object {
         private val ENTRY = Regex("""^([ *]*)([A-Za-z_]\w*)\s*(?:\|\s*(\d+)\s*)?:\s*(.*?)\s*$""")
 

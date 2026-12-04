@@ -75,14 +75,18 @@ to filter by name or description. A cycle phase (`opt:cyc:cf`) asks for the pass
 `-bopt:cyc:cf:2`; the number of passes offered follows `-maxoptcyc` (default 10). The output opens
 in a read-only tab named `foo.sac @ opt:cyc:cf:2`, scrolled to the function the caret was in.
 
-The banner above the tab has **Previous** / **Next** (also Alt+Shift+[ and Alt+Shift+]), which walk
-through the stages in order (cycle phases pass by pass) and keep the same function in view;
+The banner above the tab has **Previous** / **Next** (also Ctrl+[ and Ctrl+]), which walk
+through the stages in order (cycle phases pass by pass) and keep the same function in view. Hold
+Shift and they become **Previous major** / **Next major** (also Ctrl+Shift+[ and Ctrl+Shift+]),
+which jump to the first stage of the previous / next major phase; each optimisation cycle counts
+as a major phase of its own. The rest of the banner:
 **Choose…**; **Regenerate** (ignores the cache); **Diff with previous**; **Diff…**; and **Save as
 `foo.opt_cyc_cf_2.sac`** next to the source. **Show Last sac2c Phase Output** reopens the last
 chosen phase (remembered per project), and **Compare Two sac2c Phases…** shows any two phases in the
 diff viewer.
 
-sac2c runs on the saved file with the same flags as Compile (Extra sac2c arguments and the file's
+The phase list comes from `sac2c <flags> -h break` with the file's flags, because the flags decide
+which phases run (`-check s` adds `sim:ivs`, for instance). sac2c runs on the saved file with the same flags as Compile (Extra sac2c arguments and the file's
 `// sac2c:` flags, without `-b`, `-o` and print options), and writes nothing next to the source.
 Results are cached by file contents, flags, sac2c binary and phase, so switching phases is instant;
 saving the source runs the phase of an open tab again. The libraries of used modules are not part

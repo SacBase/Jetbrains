@@ -289,11 +289,12 @@ object SacPhaseViewer {
     }
 
     /** Shows the stage [delta] steps away from the one in [viewer]. */
-    fun navigate(project: Project, viewer: SacPhaseFile, delta: Int) {
+    fun navigate(project: Project, viewer: SacPhaseFile, delta: Int, major: Boolean = false) {
         val current = viewer.running ?: viewer.spec ?: return
         val focus = viewerEditor(project, viewer)?.let { functionAtCaret(it) }
         withPhaseList(project, viewer.source) { list ->
-            val next = list.step(current, delta, SacPhaseRunner.maxPasses(File(viewer.source.path)))
+            val passes = SacPhaseRunner.maxPasses(File(viewer.source.path))
+            val next = if (major) list.stepMajor(current, delta, passes) else list.step(current, delta, passes)
             if (next == null) {
                 notify(project, if (delta > 0) "${current.value} is the last phase." else "${current.value} is the first phase.", NotificationType.INFORMATION)
             } else {
@@ -378,16 +379,37 @@ class SacPhaseNotificationProvider : EditorNotificationProvider, DumbAware {
         val viewer = file as? SacPhaseFile ?: return null
         return Function { editor ->
             val status = if (viewer.failed) EditorNotificationPanel.Status.Warning else EditorNotificationPanel.Status.Info
-            EditorNotificationPanel(editor, status).apply {
+            object : EditorNotificationPanel(editor, status) {
+                // Holding Shift turns Previous / Next into Previous / Next major phase.
+                private var shift = false
+                private val keyListener = java.awt.event.AWTEventListener { event ->
+                    val down = (event as? java.awt.event.InputEvent)?.isShiftDown ?: return@AWTEventListener
+                    if (down != shift) {
+                        shift = down
+                        previous.setHyperlinkText(if (down) "Previous major" else "Previous")
+                        next.setHyperlinkText(if (down) "Next major" else "Next")
+                    }
+                }
+                val previous = createActionLabel("Previous") { SacPhaseViewer.navigate(project, viewer, -1, major = shift) }
+                val next = createActionLabel("Next") { SacPhaseViewer.navigate(project, viewer, +1, major = shift) }
+
+                override fun addNotify() {
+                    super.addNotify()
+                    java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(keyListener, java.awt.AWTEvent.KEY_EVENT_MASK or java.awt.AWTEvent.MOUSE_EVENT_MASK)
+                }
+
+                override fun removeNotify() {
+                    java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(keyListener)
+                    super.removeNotify()
+                }
+            }.apply {
                 val running = viewer.running
                 text = when {
                     running != null -> "Running sac2c ${running.breakArgument}…"
                     viewer.spec != null -> "After ${viewer.spec?.value}: ${viewer.description}"
                     else -> "No phase yet"
                 }
-                toolTipText = viewer.command
-                createActionLabel("Previous", SacPhaseActions.PREVIOUS)
-                createActionLabel("Next", SacPhaseActions.NEXT)
+                toolTipText = viewer.command + "\nShift-click Previous / Next to skip a major phase"
                 createActionLabel("Choose…", SacPhaseActions.SHOW)
                 createActionLabel("Regenerate", SacPhaseActions.REGENERATE)
                 createActionLabel("Diff with previous", SacPhaseActions.DIFF_PREVIOUS)
