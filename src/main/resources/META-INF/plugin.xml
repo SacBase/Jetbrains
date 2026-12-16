@@ -6,7 +6,7 @@
     <description><![CDATA[
     Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
     <ul>
-      <li>Syntax highlighting, brackets, comments and snippets (Live Templates) for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
+      <li>Syntax highlighting, structure view, brackets, comments and snippets (Live Templates) for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
       <li><b>Errors as you type:</b> <code>sac2c</code> type checks the file on save or while you type, and first rebuilds used modules in the same folder whose source changed</li>
       <li><b>Go to definition</b> for functions, variables, globals, structs, typedefs and modules, into your project and the Stdlib sources. Overloads are narrowed by argument count and types</li>
       <li><b>Hover</b> shows doc comments, the type of variables, and the docs of every overload a call can resolve to</li>
@@ -16,7 +16,7 @@
       <li><b>Imports:</b> unused <code>use</code> / <code>import</code> entries are greyed out, and Alt+Enter adds the <code>use</code> for a function from another module</li>
       <li><b>sac2c phase viewer:</b> see the program after any compiler phase or optimisation cycle (<code>-b</code>), step to the next or previous phase, diff two phases, and save the output</li>
       <li><b>Per-file sac2c flags</b> in the comment above <code>main</code>, <code>module</code> or <code>class</code> (<code>// sac2c: -check tc</code>), with completion and help for every flag and its values</li>
-      <li>Code folding, structure view, spell checking and TODO highlighting in comments</li>
+      <li>Code folding, spell checking and TODO highlighting in comments</li>
     </ul>
     Needs <code>sac2c</code> and Node.js 18 or later. The language server is shared with the SaC VS Code extension.
     ]]></description>
