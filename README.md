@@ -5,6 +5,8 @@ JetBrains plugin for [SaC (Single Assignment C)](https://www.sac-home.org), buil
 `vendor/vscode`. Both editors share the same language server, grammar and docs: nothing is
 reimplemented, the plugin bundles them at build time.
 
+![Writing and running a SaC program in CLion](docs/demo.gif)
+
 ## Features
 
 | Feature | How |
@@ -278,3 +280,16 @@ the upstream file, and VS Code would get them over LSP as well.
 MIT, see [LICENSE](LICENSE). The plugin bundles code, the grammar, snippets and docs from the
 [SaC VS Code extension](https://github.com/SacBase/vscode) (MIT, Luuk Kablan); its license ships in
 the plugin under `licenses/`.
+
+## Demo GIF
+
+`docs/demo.gif` (shown in the Marketplace description) is recorded, not drawn:
+`scripts/record-demo.sh` starts a sandbox CLion with the plugin and a development-only demo plugin
+(`demo/`, never shipped) that types the session, paints each frame of the IDE window to PNG and
+joins them with `scripts/frames-to-gif.py` (Pillow). It takes your CLion's theme and license and
+needs Stdlib's Array and StdIO built for the sac2c it uses (`SAC2C`, default
+`../sac2c/cmake-build-debug/sac2c_d`). `SAC_CHECK` sets the `-check` letters typed into the flags comment (default `sp`, which needs the checks variant of those modules; the current GIF uses `tc`). A CLion window is open for about a minute while it records.
+
+```bash
+scripts/record-demo.sh docs/demo.gif
+```
