@@ -4,6 +4,7 @@
     <vendor>SacBase</vendor>
     <description>Development only: types a scripted session and records it for the Marketplace GIF.</description>
     <depends>com.intellij.modules.platform</depends>
+    <depends>org.sacbase.sac</depends>
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="org.sacbase.demo.DemoActivity"/>
     </extensions>

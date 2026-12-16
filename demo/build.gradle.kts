@@ -48,6 +48,10 @@ tasks {
         systemProperty("sac.demo.out", providers.gradleProperty("demoOut").get())
         systemProperty("sac.demo.file", providers.gradleProperty("demoFile").getOrElse("hello.sac"))
         providers.gradleProperty("demoCheck").orNull?.let { systemProperty("sac.demo.check", it) }
+        // Extra settings as "key=value,key=value" (sac.demo.scene, sac.demo.width, ...).
+        providers.gradleProperty("demoProps").orNull?.split(',')?.filter { '=' in it }?.forEach {
+            systemProperty(it.substringBefore('='), it.substringAfter('='))
+        }
         systemProperty("idea.trust.all.projects", "true")
         systemProperty("ide.show.tips.on.startup.default.value", "false")
         systemProperty("jb.consents.confirmation.enabled", "false")

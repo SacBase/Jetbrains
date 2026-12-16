@@ -61,12 +61,29 @@ private fun closeDialogs() {
     }
 }
 
+/**
+ * Hides the Air plugin's "New Session" main-toolbar button (listing the plugin as disabled
+ * does not remove it) by swapping its actions for hidden ones.
+ */
+private fun hideAgentToolbar() {
+    val actions = com.intellij.openapi.actionSystem.ActionManager.getInstance()
+    for (id in listOf("AgentThreads.MainToolbar.NewThread", "AgentThreads.MainToolbar.InstallAgent", "AgentThreads.MainToolbar.Activity")) {
+        if (actions.getAction(id) == null) continue
+        actions.replaceAction(id, object : com.intellij.openapi.actionSystem.AnAction() {
+            override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.BGT
+            override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) { e.presentation.isEnabledAndVisible = false }
+            override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) = Unit
+        })
+    }
+}
+
 /** Runs the scripted demo when the IDE was started with -Dsac.demo.out=<frames folder>. */
 class DemoActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         val out = System.getProperty("sac.demo.out") ?: return
         val fileName = System.getProperty("sac.demo.file") ?: "hello.sac"
         val outDir = Path.of(out)
+        hideAgentToolbar()
         Files.createDirectories(outDir)
         try {
             DemoScript(project, outDir).run(fileName)
@@ -121,14 +138,25 @@ private class DemoScript(private val project: Project, private val out: Path) {
             val editors = FileEditorManager.getInstance(project)
             editors.closeFile(file)
             editor = editors.openTextEditor(com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file, 0), true)!!
+            // A completion list closes as soon as its editor loses focus, so bring the IDE to the front.
+            com.intellij.ui.AppIcon.getInstance().requestFocus(frame)
+            frame.toFront()
+            com.intellij.openapi.wm.IdeFocusManager.getInstance(project).requestFocus(editor.contentComponent, true)
         }
         delay(2000)
+
+        System.getProperty("sac.demo.scene")?.let { scene ->
+            Screenshots(project, editor, file, frame, out).take(scene)
+            return
+        }
 
         val recorder = FrameRecorder(frame, out, System.getProperty("sac.demo.scale")?.toDouble() ?: 1.0)
         coroutineScope {
             val recording = launch(ANY_EDT) {
                 while (isActive) {
                     closeDialogs()
+                    // Keep the red "IDE error occurred" balloon out of the recording.
+                    com.intellij.diagnostic.MessagePool.getInstance().clearErrors()
                     recorder.capture()
                     delay(60)
                 }

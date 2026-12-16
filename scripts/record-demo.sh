@@ -3,6 +3,10 @@
 # (demo/), which types a scripted session and paints each frame to PNG, then joins them into a GIF.
 #
 #   scripts/record-demo.sh [out.gif]
+#   SCENE=hover scripts/record-demo.sh hover.png    # a still screenshot instead (hover, errors, flags, phases)
+#
+# DEMO_WIDTH / DEMO_HEIGHT set the window size (default 1000 x 680), DEMO_FONT the editor font
+# size (default 14), DEMO_PROPS extra settings as key=value,key=value (see demo/).
 #
 # Uses your CLion's theme, color scheme and license, a 14 pt editor font, and SAC2C (default
 # ../sac2c/cmake-build-debug/sac2c_d). Stdlib's Array and StdIO must be built for that sac2c.
@@ -35,12 +39,12 @@ mkdir -p "$config/options"
 for f in laf.xml colors.scheme.xml; do
     [[ -f "$CLION_CONFIG/options/$f" ]] && cp "$CLION_CONFIG/options/$f" "$config/options/"
 done
-cat > "$config/options/editor-font.xml" <<'XML'
+cat > "$config/options/editor-font.xml" <<XML
 <application>
   <component name="DefaultFont">
     <option name="VERSION" value="1" />
-    <option name="FONT_SIZE" value="14" />
-    <option name="FONT_SIZE_2D" value="14.0" />
+    <option name="FONT_SIZE" value="${DEMO_FONT:-14}" />
+    <option name="FONT_SIZE_2D" value="${DEMO_FONT:-14}.0" />
   </component>
 </application>
 XML
@@ -54,11 +58,16 @@ cat > "$config/options/sac.xml" <<XML
 XML
 [[ -f "$CLION_CONFIG/clion.key" ]] && cp "$CLION_CONFIG/clion.key" "$config/"
 
-"${GRADLE[@]}" :demo:runIde "-PdemoProject=$work/project" "-PdemoOut=$work/frames" "-PdemoCheck=${SAC_CHECK:-sp}"
+"${GRADLE[@]}" :demo:runIde "-PdemoProject=$work/project" "-PdemoOut=$work/frames" "-PdemoCheck=${SAC_CHECK:-sp}" "-PdemoProps=sac.demo.width=${DEMO_WIDTH:-1000},sac.demo.height=${DEMO_HEIGHT:-680}${SCENE:+,sac.demo.scene=$SCENE}${DEMO_PROPS:+,$DEMO_PROPS}"
 
 status="$(cat "$work/frames/done.txt" 2>/dev/null || echo "no result")"
 if [[ "$status" != ok ]]; then
     echo "Recording failed: $status" >&2
     exit 1
 fi
-python3 scripts/frames-to-gif.py "$work/frames" "$OUT_GIF"
+if [[ -n "${SCENE:-}" ]]; then
+    cp "$work/frames/$SCENE/frame_00000.png" "$OUT_GIF"
+    echo "$OUT_GIF"
+else
+    python3 scripts/frames-to-gif.py "$work/frames" "$OUT_GIF"
+fi
