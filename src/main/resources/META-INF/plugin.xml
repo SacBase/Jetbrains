@@ -6,19 +6,16 @@
     <description><![CDATA[
     Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
     <ul>
-      <li>Syntax highlighting, brackets, comments and snippets (Live Templates) for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
-      <li>Compiler diagnostics from <code>sac2c</code> on save or as you type; modules the file uses are rebuilt first when their source changed</li>
-      <li>Completion of local names, functions, structs, typedefs, keywords, struct fields and module symbols in <code>use</code> / <code>import</code></li>
-      <li>Completion and a separate color for sac2c primitive functions (<code>_add_SxS_</code>, …)</li>
-      <li><code>#pragma</code> completion: only the pragmas sac2c accepts at that place, their names, and the arguments of <code>wlcomp</code> and <code>gpukernel</code></li>
-      <li>Hover documentation and types, go to definition, find usages, and usage / overload counts above functions</li>
-      <li>Unused <code>use</code> / <code>import</code> entries greyed out, and a quick fix that adds the <code>use</code> for a function from another module</li>
-      <li>Structure view, and code folding for functions, with-loops, comments and regions</li>
-      <li>Spell checking and TODO / FIXME highlighting in comments (also in the TODO tool window)</li>
-      <li>sac2c flags written in the comment above <code>main</code>, <code>module</code> or <code>class</code> (<code>// sac2c: -check tc</code>) are used by Run and Build, and complete as you type, with the help text of each flag and its values: phases for <code>-b</code>, functions for <code>-printfun</code>, <code>-check</code> letters, optimisations, targets and more</li>
-      <li>sac2c phase viewer: the program as sac2c prints it after any phase, subphase or optimisation cycle pass (<code>-b</code>), in a read-only tab, with next / previous phase, diff between phases and save</li>
-      <li>SaC run configurations (source file, sac2c flags, program arguments, working directory, environment) that by default rebuild the program before running when its source, or a module or class it uses, has changed</li>
-      <li>Run and Build buttons next to <code>main</code>, and a Build button next to <code>module</code> / <code>class</code> that compiles the library; local, WSL or Docker sac2c</li>
+      <li><b>Errors as you type:</b> <code>sac2c</code> type checks the file on save or while you type, and first rebuilds used modules in the same folder whose source changed</li>
+      <li><b>Go to definition</b> for functions, variables, globals, structs, typedefs and modules, into your project and the Stdlib sources. Overloads are narrowed by argument count and types</li>
+      <li><b>Hover</b> shows doc comments, the type of variables, and the docs of every overload a call can resolve to</li>
+      <li><b>Completion</b> of local names, functions, structs and fields, typedefs, keywords, module symbols, primitive functions (<code>_add_SxS_</code>, …) and <code>#pragma</code>s</li>
+      <li><b>Find usages</b>, with usage and overload counts above each function</li>
+      <li><b>Run and build</b> with one click next to <code>main</code>, or next to <code>module</code> / <code>class</code> to build the library. Run configurations rebuild first when the source or a module it uses changed. sac2c can run locally, in WSL or in Docker</li>
+      <li><b>Imports:</b> unused <code>use</code> / <code>import</code> entries are greyed out, and Alt+Enter adds the <code>use</code> for a function from another module</li>
+      <li><b>sac2c phase viewer:</b> see the program after any compiler phase or optimisation cycle (<code>-b</code>), step to the next or previous phase, diff two phases, and save the output</li>
+      <li><b>Per-file sac2c flags</b> in the comment above <code>main</code>, <code>module</code> or <code>class</code> (<code>// sac2c: -check tc</code>), with completion and help for every flag and its values</li>
+      <li>Syntax highlighting, snippets, code folding, structure view, spell checking and TODO highlighting</li>
     </ul>
     Needs <code>sac2c</code> and Node.js 18 or later. The language server is shared with the SaC VS Code extension.
     ]]></description>
