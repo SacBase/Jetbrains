@@ -5,7 +5,7 @@
 
     <description><![CDATA[
     Language support for <a href="https://www.sac-home.org">SaC (Single Assignment C)</a> in CLion and other JetBrains IDEs.
-    <p><img src="https://raw.githubusercontent.com/SacBase/Jetbrains/main/docs/demo.gif" width="800" alt="Writing and running a SaC program in CLion"/></p>
+    <p><img src="https://raw.githubusercontent.com/SacBase/Jetbrains/main/docs/demo.gif" width="1000" height="680" alt="Writing and running a SaC program in CLion"/></p>
     <ul>
       <li>Syntax highlighting, structure view, brackets, comments and snippets (Live Templates) for <code>.sac</code>, <code>.sac-format</code> and <code>.sac-config</code> files</li>
       <li><b>Errors as you type:</b> <code>sac2c</code> type checks the file on save or while you type, and first rebuilds used modules in the same folder whose source changed</li>
