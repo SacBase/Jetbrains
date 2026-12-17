@@ -1,3 +1,7 @@
+> [!NOTE]  
+> This repo has been archived because it has been superseded by [SacBase/Devtools](https://github.com/SacBase/Devtools) which merged the [VScode](https://github.com/SacBase/vscode) plugin and the JetBrains plugin into a seperate mono repo with the language server separated out. 
+
+
 # SaC Language Support for CLion / JetBrains IDEs
 
 JetBrains plugin for [SaC (Single Assignment C)](https://www.sac-home.org), built from the
